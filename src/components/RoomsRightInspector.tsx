@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Copy, Eraser, FlipHorizontal, RotateCw, Scissors, Sparkles, Trash2 } from 'lucide-react';
 import {
   STAIR_COLORS,
@@ -7,13 +8,16 @@ import {
 } from '../data/staircaseCatalogue';
 import { useHouseStore } from '../store/useHouseStore';
 import type {
+  LengthUnit,
+  Point2D,
   Stair,
   StairMaterial,
   StairRailingStyle,
   StairStepDesign,
 } from '../types/house';
-import { distance2D, polygonAreaSqM } from '../utils/geometry';
-import { formatArea, formatLength } from '../utils/units';
+import { distance2D, getBoundingBox, polygonAreaSqM } from '../utils/geometry';
+import { resizeRoomAndWalls } from '../utils/roomResize';
+import { formatArea, formatLength, LENGTH_UNIT_LABELS, parseLengthInput } from '../utils/units';
 import { LengthInput } from './LengthInput';
 
 interface RoomsRightInspectorProps {
@@ -26,6 +30,7 @@ interface RoomsRightInspectorProps {
   selectedStairId: string | null;
   setSelectedStairId: (id: string | null) => void;
   onOpenStairCatalogue: () => void;
+  onRoomPreview?: (vertices: Point2D[] | null) => void;
 }
 
 export function RoomsRightInspector({
@@ -38,15 +43,19 @@ export function RoomsRightInspector({
   selectedStairId,
   setSelectedStairId,
   onOpenStairCatalogue,
+  onRoomPreview,
 }: RoomsRightInspectorProps) {
   const {
     project,
+    setLengthUnit,
+    setActiveFloorHeight,
     updateWall,
     splitWall,
     eraseWallPart,
     duplicateWall,
     deleteWall,
     renameRoom,
+    resizeRoomExact,
     deleteRoom,
     updateRoomMaterials,
     updateOpening,
@@ -65,6 +74,76 @@ export function RoomsRightInspector({
   const selectedRoom = floor.rooms.find((r) => r.id === selectedRoomId) ?? null;
   const selectedOpening = floor.openings.find((o) => o.id === selectedOpeningId) ?? null;
   const selectedStair = floor.stairs.find((s) => s.id === selectedStairId) ?? null;
+
+  const roomBox = selectedRoom ? getBoundingBox(selectedRoom.vertices) : null;
+  const [draftRoomW, setDraftRoomW] = useState('');
+  const [draftRoomL, setDraftRoomL] = useState('');
+  const [draftRoomH, setDraftRoomH] = useState('');
+  const [roomDimDirty, setRoomDimDirty] = useState(false);
+  const [roomDimError, setRoomDimError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (selectedRoom && roomBox) {
+      setDraftRoomW(formatLength(roomBox.width, units.length));
+      setDraftRoomL(formatLength(roomBox.height, units.length));
+      setDraftRoomH(formatLength(floor.heightM, units.length));
+      setRoomDimDirty(false);
+      setRoomDimError(null);
+      onRoomPreview?.(null);
+    } else {
+      onRoomPreview?.(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedRoom?.id, roomBox?.width, roomBox?.height, floor.heightM, units.length]);
+
+  useEffect(() => {
+    if (!selectedRoom || !roomDimDirty) {
+      onRoomPreview?.(null);
+      return;
+    }
+    const wM = parseLengthInput(draftRoomW, units.length);
+    const lM = parseLengthInput(draftRoomL, units.length);
+    if (!wM || !lM || wM < 0.5 || lM < 0.5 || wM > 100 || lM > 100) {
+      onRoomPreview?.(null);
+      return;
+    }
+    const preview = resizeRoomAndWalls(selectedRoom, floor, wM, lM);
+    onRoomPreview?.(preview.vertices);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftRoomW, draftRoomL, roomDimDirty, selectedRoom?.id, units.length]);
+
+  const applyRoomDimensions = () => {
+    if (!selectedRoom) return;
+    const wM = parseLengthInput(draftRoomW, units.length);
+    const lM = parseLengthInput(draftRoomL, units.length);
+    const hM = parseLengthInput(draftRoomH, units.length);
+    if (!wM || !lM || wM < 0.5 || lM < 0.5 || wM > 100 || lM > 100) {
+      setRoomDimError('Width and length must be between 0.5 m and 100 m.');
+      return;
+    }
+    if (hM !== null && (hM < 2.1 || hM > 6)) {
+      setRoomDimError('Height must be between 2.1 m and 6 m.');
+      return;
+    }
+    resizeRoomExact(selectedRoom.id, wM, lM);
+    if (hM !== null && Math.abs(hM - floor.heightM) > 0.01) {
+      setActiveFloorHeight(hM);
+    }
+    setRoomDimDirty(false);
+    setRoomDimError(null);
+    onRoomPreview?.(null);
+  };
+
+  const cancelRoomDimensions = () => {
+    if (roomBox) {
+      setDraftRoomW(formatLength(roomBox.width, units.length));
+      setDraftRoomL(formatLength(roomBox.height, units.length));
+      setDraftRoomH(formatLength(floor.heightM, units.length));
+    }
+    setRoomDimDirty(false);
+    setRoomDimError(null);
+    onRoomPreview?.(null);
+  };
 
   const openingHostWall = selectedOpening
     ? floor.walls.find((w) => w.id === selectedOpening.wallId) ?? null
@@ -231,6 +310,85 @@ export function RoomsRightInspector({
             <span className="room-item-name">Computed Area</span>
             <strong>{formatArea(polygonAreaSqM(selectedRoom.vertices), units.area)}</strong>
           </div>
+
+          <div className="sub-card">
+            <div className="label-row">
+              <strong style={{ fontSize: 12 }}>Room Dimensions</strong>
+              <select
+                className="unit-select"
+                style={{ minHeight: 26, fontSize: 11, padding: '2px 6px' }}
+                value={units.length}
+                onChange={(e) => setLengthUnit(e.target.value as LengthUnit)}
+                aria-label="Edit room dimension unit"
+              >
+                {(['m', 'cm', 'ft_dec', 'ft_in'] as LengthUnit[]).map((u) => (
+                  <option key={u} value={u}>
+                    {LENGTH_UNIT_LABELS[u]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid-2">
+              <div className="field-group">
+                <span className="field-label">Width</span>
+                <input
+                  type="text"
+                  className="text-input"
+                  style={{ minHeight: 32, fontSize: 12.5 }}
+                  value={draftRoomW}
+                  onChange={(e) => {
+                    setDraftRoomW(e.target.value);
+                    setRoomDimDirty(true);
+                  }}
+                  aria-label="Edit room width"
+                />
+              </div>
+              <div className="field-group">
+                <span className="field-label">Length</span>
+                <input
+                  type="text"
+                  className="text-input"
+                  style={{ minHeight: 32, fontSize: 12.5 }}
+                  value={draftRoomL}
+                  onChange={(e) => {
+                    setDraftRoomL(e.target.value);
+                    setRoomDimDirty(true);
+                  }}
+                  aria-label="Edit room length"
+                />
+              </div>
+            </div>
+
+            <div className="field-group">
+              <span className="field-label">Height</span>
+              <input
+                type="text"
+                className="text-input"
+                style={{ minHeight: 32, fontSize: 12.5 }}
+                value={draftRoomH}
+                onChange={(e) => {
+                  setDraftRoomH(e.target.value);
+                  setRoomDimDirty(true);
+                }}
+                aria-label="Edit room height"
+              />
+            </div>
+
+            {roomDimError && <span className="field-error">{roomDimError}</span>}
+
+            {roomDimDirty && (
+              <div className="btn-row">
+                <button type="button" className="btn-secondary" onClick={cancelRoomDimensions}>
+                  Cancel
+                </button>
+                <button type="button" className="btn-primary" onClick={applyRoomDimensions}>
+                  Apply
+                </button>
+              </div>
+            )}
+          </div>
+
           <div className="muted-text" style={{ fontSize: 11.5 }}>
             Tip: Use Arrow keys to move room or click a green corner vertex to move just that
             corner (Shift = 10×, Ctrl = 0.1×).

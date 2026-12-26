@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   AppWindow,
   Copy,
@@ -11,6 +12,7 @@ import {
   PenTool,
   Redo2,
   RotateCw,
+  Ruler,
   Sparkles,
   Square,
   Trash2,
@@ -24,13 +26,16 @@ import {
 } from '../data/staircaseCatalogue';
 import { useHouseStore } from '../store/useHouseStore';
 import type {
+  LengthUnit,
+  Point2D,
   Stair,
   StairMaterial,
   StairRailingStyle,
   StairStepDesign,
 } from '../types/house';
-import { distance2D, polygonAreaSqM } from '../utils/geometry';
-import { formatArea } from '../utils/units';
+import { distance2D, getBuildableRect, polygonAreaSqM } from '../utils/geometry';
+import { buildExactRoomVertices } from '../utils/roomResize';
+import { formatArea, LENGTH_UNIT_LABELS, parseLengthInput } from '../utils/units';
 import { LengthInput } from './LengthInput';
 
 export type DrawTool =
@@ -59,6 +64,7 @@ interface RoomsSidebarProps {
   selectedStairId: string | null;
   setSelectedStairId: (id: string | null) => void;
   onOpenStairCatalogue?: () => void;
+  onRoomPreview?: (vertices: Point2D[] | null) => void;
 }
 
 export function RoomsSidebar({
@@ -77,6 +83,7 @@ export function RoomsSidebar({
   selectedStairId,
   setSelectedStairId,
   onOpenStairCatalogue,
+  onRoomPreview,
 }: RoomsSidebarProps) {
   const {
     project,
@@ -86,6 +93,9 @@ export function RoomsSidebar({
     undo,
     redo,
     setActiveFloor,
+    setActiveFloorHeight,
+    setLengthUnit,
+    addRoomWithWalls,
     copyFloorAbove,
     updateWall,
     deleteWall,
@@ -100,6 +110,82 @@ export function RoomsSidebar({
 
   const floor = project.floors[project.activeFloorIndex] ?? project.floors[0];
   const { units } = project;
+
+  // Exact Room Creation state
+  const [exactOpen, setExactOpen] = useState(false);
+  const [exactShape, setExactShape] = useState<'rect' | 'square' | 'l_shape' | 'custom'>('rect');
+  const [exactName, setExactName] = useState('');
+  const [exactWidth, setExactWidth] = useState('4');
+  const [exactLength, setExactLength] = useState('5');
+  const [exactHeight, setExactHeight] = useState('3');
+  const [exactCustomText, setExactCustomText] = useState('0,0; 4,0; 4,3; 2,3; 2,5; 0,5');
+  const [exactError, setExactError] = useState<string | null>(null);
+
+  const computeExactVertices = (): Point2D[] | null => {
+    const buildable = getBuildableRect(project.plot);
+    const origin = {
+      x: Number(Math.max(0.5, buildable.x).toFixed(2)),
+      y: Number(Math.max(0.5, buildable.y).toFixed(2)),
+    };
+
+    if (exactShape === 'custom') {
+      const pairs = exactCustomText
+        .split(';')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const pts: Point2D[] = [];
+      for (const pair of pairs) {
+        const [xs, ys] = pair.split(',').map((v) => v.trim());
+        const xm = parseLengthInput(xs ?? '', units.length);
+        const ym = parseLengthInput(ys ?? '', units.length);
+        if (xm === null || ym === null) return null;
+        pts.push({ x: origin.x + xm, y: origin.y + ym });
+      }
+      return pts.length >= 3 ? pts : null;
+    }
+
+    const wM = parseLengthInput(exactWidth, units.length);
+    const lM = exactShape === 'square' ? wM : parseLengthInput(exactLength, units.length);
+    if (!wM || !lM || wM < 0.5 || lM < 0.5 || wM > 100 || lM > 100) {
+      return null;
+    }
+    return buildExactRoomVertices(origin, exactShape, wM, lM);
+  };
+
+  useEffect(() => {
+    if (!exactOpen) {
+      onRoomPreview?.(null);
+      return;
+    }
+    const verts = computeExactVertices();
+    onRoomPreview?.(verts);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exactOpen, exactShape, exactWidth, exactLength, exactCustomText, units.length]);
+
+  const handleCreateExactRoom = () => {
+    const verts = computeExactVertices();
+    if (!verts) {
+      setExactError('Enter valid positive dimensions (0.5 m to 100 m).');
+      return;
+    }
+    const hM = parseLengthInput(exactHeight, units.length);
+    if (hM !== null && (hM < 2.1 || hM > 6)) {
+      setExactError('Height must be between 2.1 m and 6 m.');
+      return;
+    }
+    if (hM !== null) {
+      setActiveFloorHeight(hM);
+    }
+    const id = addRoomWithWalls(verts, exactName.trim() || undefined, wallKind === 'outer');
+    setExactError(null);
+    setExactOpen(false);
+    onRoomPreview?.(null);
+    setSelectedWallId(null);
+    setSelectedOpeningId(null);
+    setSelectedStairId(null);
+    setSelectedRoomId(id);
+    setTool('select');
+  };
 
   const selectedWall = floor.walls.find((w) => w.id === selectedWallId) ?? null;
   const selectedRoom = floor.rooms.find((r) => r.id === selectedRoomId) ?? null;
@@ -248,6 +334,139 @@ export function RoomsSidebar({
         >
           <Sparkles size={15} /> Browse 50+ Staircase Styles
         </button>
+
+        <button
+          type="button"
+          className={`btn-secondary icon-text-btn ${exactOpen ? 'btn-active-outline' : ''}`}
+          onClick={() => setExactOpen((v) => !v)}
+        >
+          <Ruler size={15} /> Create Room by Exact Size
+        </button>
+
+        {exactOpen && (
+          <div className="sub-card">
+            <div className="label-row">
+              <strong style={{ fontSize: 12 }}>Exact Room Dimensions</strong>
+              <select
+                className="unit-select"
+                style={{ minHeight: 28, fontSize: 11.5, padding: '2px 6px' }}
+                value={units.length}
+                onChange={(e) => setLengthUnit(e.target.value as LengthUnit)}
+                aria-label="Room dimension unit"
+              >
+                {(['m', 'cm', 'ft_dec', 'ft_in'] as LengthUnit[]).map((u) => (
+                  <option key={u} value={u}>
+                    {LENGTH_UNIT_LABELS[u]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="segmented-control">
+              {(
+                [
+                  { id: 'rect', label: 'Rect' },
+                  { id: 'square', label: 'Square' },
+                  { id: 'l_shape', label: 'L-Shape' },
+                  { id: 'custom', label: 'Custom' },
+                ] as const
+              ).map((sh) => (
+                <button
+                  key={sh.id}
+                  type="button"
+                  className={`seg-btn ${exactShape === sh.id ? 'active' : ''}`}
+                  style={{ minHeight: 28, fontSize: 11.5 }}
+                  onClick={() => setExactShape(sh.id)}
+                >
+                  {sh.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="field-group">
+              <span className="field-label">Room Name (optional)</span>
+              <input
+                type="text"
+                className="text-input"
+                style={{ minHeight: 32, fontSize: 12.5 }}
+                value={exactName}
+                onChange={(e) => setExactName(e.target.value)}
+                placeholder="e.g. Master Bedroom"
+              />
+            </div>
+
+            {exactShape === 'custom' ? (
+              <div className="field-group">
+                <span className="field-label">Vertices (x,y; x,y in {LENGTH_UNIT_LABELS[units.length]})</span>
+                <input
+                  type="text"
+                  className="text-input"
+                  style={{ minHeight: 32, fontSize: 12 }}
+                  value={exactCustomText}
+                  onChange={(e) => setExactCustomText(e.target.value)}
+                />
+              </div>
+            ) : (
+              <div className="grid-2">
+                <div className="field-group">
+                  <span className="field-label">Width ({LENGTH_UNIT_LABELS[units.length]})</span>
+                  <input
+                    type="text"
+                    className="text-input"
+                    style={{ minHeight: 32, fontSize: 12.5 }}
+                    value={exactWidth}
+                    onChange={(e) => setExactWidth(e.target.value)}
+                    aria-label="Exact room width"
+                  />
+                </div>
+                {exactShape !== 'square' && (
+                  <div className="field-group">
+                    <span className="field-label">Length ({LENGTH_UNIT_LABELS[units.length]})</span>
+                    <input
+                      type="text"
+                      className="text-input"
+                      style={{ minHeight: 32, fontSize: 12.5 }}
+                      value={exactLength}
+                      onChange={(e) => setExactLength(e.target.value)}
+                      aria-label="Exact room length"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="field-group">
+              <span className="field-label">Room Height ({LENGTH_UNIT_LABELS[units.length]})</span>
+              <input
+                type="text"
+                className="text-input"
+                style={{ minHeight: 32, fontSize: 12.5 }}
+                value={exactHeight}
+                onChange={(e) => setExactHeight(e.target.value)}
+                aria-label="Exact room height"
+              />
+            </div>
+
+            {exactError && <span className="field-error">{exactError}</span>}
+
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setExactOpen(false);
+                  setExactError(null);
+                  onRoomPreview?.(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button type="button" className="btn-primary" onClick={handleCreateExactRoom}>
+                Create Room
+              </button>
+            </div>
+          </div>
+        )}
 
         {(tool === 'rect_room' || tool === 'wall' || tool === 'freehand') && (
           <div className="field-group">

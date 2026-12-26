@@ -29,6 +29,7 @@ interface RoomsEditor2DProps {
   setSelectedWallEndpoint?: (ep: 'start' | 'end' | null) => void;
   selectedRoomVertexIdx?: number | null;
   setSelectedRoomVertexIdx?: (idx: number | null) => void;
+  roomPreviewVertices?: Point2D[] | null;
   onOpenContextMenu?: (target: ContextTarget) => void;
 }
 
@@ -50,6 +51,7 @@ export function RoomsEditor2D({
   setSelectedWallEndpoint,
   selectedRoomVertexIdx,
   setSelectedRoomVertexIdx,
+  roomPreviewVertices,
   onOpenContextMenu,
 }: RoomsEditor2DProps) {
   const {
@@ -1053,6 +1055,32 @@ export function RoomsEditor2D({
               strokeWidth={3}
               tension={0.2}
             />
+          )}
+
+          {/* Live Exact Room Dimension Preview */}
+          {roomPreviewVertices && roomPreviewVertices.length >= 3 && (
+            <Group listening={false}>
+              <Line
+                points={roomPreviewVertices.flatMap((p) => [p.x * ppm + pan.x, p.y * ppm + pan.y])}
+                closed
+                fill="rgba(14, 165, 233, 0.16)"
+                stroke="#0284c7"
+                strokeWidth={2.5}
+                dash={[8, 4]}
+              />
+              {roomPreviewVertices.map((v, i) => {
+                const next = roomPreviewVertices[(i + 1) % roomPreviewVertices.length];
+                const mx = ((v.x + next.x) / 2) * ppm + pan.x;
+                const my = ((v.y + next.y) / 2) * ppm + pan.y;
+                const len = distance2D(v, next);
+                return (
+                  <Label key={`rp-${i}`} x={mx} y={my - 10}>
+                    <Tag fill="#0284c7" cornerRadius={4} />
+                    <Text text={formatLength(len, units.length)} fontSize={11} padding={3} fill="#ffffff" />
+                  </Label>
+                );
+              })}
+            </Group>
           )}
 
           {/* Snap Indicator */}

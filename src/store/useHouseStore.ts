@@ -22,6 +22,7 @@ import type {
 } from '../types/house';
 import { distance2D, getBoundingBox } from '../utils/geometry';
 import { snapFurnitureToNearestWall } from '../utils/furnitureCollision';
+import { resizeRoomAndWalls } from '../utils/roomResize';
 import { createTwoFloorSampleHouse } from '../utils/sampleHouse';
 import { generateSmartRoomFurniture, type FurnishTier, type SmartRoomType } from '../utils/smartFurnish';
 import { eraseWallSection, splitWallSegment } from '../utils/wallEditing';
@@ -145,6 +146,8 @@ interface HouseStoreState {
   deleteWall: (wallId: string) => void;
   renameRoom: (roomId: string, name: string) => void;
   updateRoomVertices: (roomId: string, vertices: Point2D[], recordHistory?: boolean) => void;
+  resizeRoomExact: (roomId: string, newWidthM: number, newLengthM: number) => void;
+  setActiveFloorHeight: (heightM: number) => void;
   deleteRoom: (roomId: string) => void;
   copyFloorAbove: () => void;
 
@@ -665,6 +668,53 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
         project: {
           ...s.project,
           floors: nextFloors,
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  resizeRoomExact: (roomId, newWidthM, newLengthM) =>
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      const floor = s.project.floors[floorIdx];
+      const room = floor?.rooms.find((r) => r.id === roomId);
+      if (!floor || !room || room.locked) return s;
+      const res = resizeRoomAndWalls(room, floor, newWidthM, newLengthM);
+      const nextFloors = s.project.floors.map((f, i) =>
+        i === floorIdx
+          ? {
+              ...f,
+              walls: res.walls,
+              openings: res.openings,
+              rooms: f.rooms.map((r) =>
+                r.id === roomId ? { ...r, vertices: res.vertices } : r
+              ),
+            }
+          : f
+      );
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: nextFloors,
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  setActiveFloorHeight: (heightM) =>
+    set((s) => {
+      const h = Math.max(2.1, Math.min(6.0, heightM));
+      const floorIdx = s.project.activeFloorIndex;
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx ? { ...f, heightM: h } : f
+          ),
           updatedAt: Date.now(),
         },
       };

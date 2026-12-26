@@ -18,6 +18,7 @@ import {
 import { StudioHeader } from './components/studio/StudioHeader';
 import { WorkflowBar } from './components/studio/WorkflowBar';
 import { useHouseStore } from './store/useHouseStore';
+import type { Point2D } from './types/house';
 import { distance2D, getBoundingBox } from './utils/geometry';
 import { clampOpeningOffset, getNudgeStepMeters } from './utils/nudge';
 import {
@@ -95,6 +96,7 @@ export function App() {
   const [selectedStairId, setSelectedStairId] = useState<string | null>(null);
   const [selectedWallEndpoint, setSelectedWallEndpoint] = useState<'start' | 'end' | null>(null);
   const [selectedRoomVertexIdx, setSelectedRoomVertexIdx] = useState<number | null>(null);
+  const [roomPreviewVertices, setRoomPreviewVertices] = useState<Point2D[] | null>(null);
   const [stairModalOpen, setStairModalOpen] = useState(false);
 
   // 3D & Furnish state
@@ -550,6 +552,7 @@ export function App() {
                 selectedStairId={selectedStairId}
                 setSelectedStairId={setSelectedStairId}
                 onOpenStairCatalogue={() => setStairModalOpen(true)}
+                onRoomPreview={setRoomPreviewVertices}
               />
             )}
             {activeStep === 'view3d' && (
@@ -621,6 +624,7 @@ export function App() {
                   setSelectedWallEndpoint={setSelectedWallEndpoint}
                   selectedRoomVertexIdx={selectedRoomVertexIdx}
                   setSelectedRoomVertexIdx={setSelectedRoomVertexIdx}
+                  roomPreviewVertices={roomPreviewVertices}
                   onOpenContextMenu={setContextMenuTarget}
                 />
               </Suspense>
@@ -686,6 +690,7 @@ export function App() {
                 selectedStairId={selectedStairId}
                 setSelectedStairId={setSelectedStairId}
                 onOpenStairCatalogue={() => setStairModalOpen(true)}
+                onRoomPreview={setRoomPreviewVertices}
               />
             )}
             {activeStep === 'view3d' && <PlotRightInspector />}
