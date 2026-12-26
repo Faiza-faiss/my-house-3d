@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import type {
   AppStep,
   AreaUnit,
+  Balcony,
+  BalconyShape,
   CardinalSide,
   CompoundWallConfig,
   FloorPlan,
@@ -212,37 +214,44 @@ interface HouseStoreState {
   copyToClipboard: (kind: 'furniture' | 'stair' | 'wall' | 'opening', id: string) => void;
   pasteFromClipboard: () => { kind: 'furniture' | 'stair' | 'wall' | 'opening'; id: string } | null;
 
+  // Balconies
+  addBalcony: (partial?: Partial<Omit<Balcony, 'id'>>) => string | null;
+  updateBalcony: (balconyId: string, patch: Partial<Balcony>, recordUndo?: boolean) => void;
+  deleteBalcony: (balconyId: string) => void;
+  duplicateBalcony: (balconyId: string) => string | null;
+  addBalconyDoor: (balconyId: string) => string | null;
+
   // Object Explorer (Project Hierarchy)
   renameObject: (
     floorIndex: number,
-    kind: 'wall' | 'door' | 'window' | 'opening' | 'room' | 'stair' | 'furniture',
+    kind: 'wall' | 'door' | 'window' | 'opening' | 'room' | 'stair' | 'furniture' | 'balcony',
     id: string,
     name: string
   ) => void;
   toggleObjectHidden: (
     floorIndex: number,
-    kind: 'wall' | 'door' | 'window' | 'opening' | 'room' | 'stair' | 'furniture',
+    kind: 'wall' | 'door' | 'window' | 'opening' | 'room' | 'stair' | 'furniture' | 'balcony',
     id: string
   ) => void;
   toggleCategoryHidden: (
     floorIndex: number,
-    kind: 'wall' | 'door' | 'window' | 'opening' | 'room' | 'stair' | 'furniture'
+    kind: 'wall' | 'door' | 'window' | 'opening' | 'room' | 'stair' | 'furniture' | 'balcony'
   ) => void;
   toggleObjectLocked: (
     floorIndex: number,
-    kind: 'wall' | 'door' | 'window' | 'opening' | 'room' | 'stair' | 'furniture',
+    kind: 'wall' | 'door' | 'window' | 'opening' | 'room' | 'stair' | 'furniture' | 'balcony',
     id: string
   ) => void;
   moveObjectToFloor: (
     fromFloorIdx: number,
-    kind: 'stair' | 'furniture',
+    kind: 'stair' | 'furniture' | 'balcony',
     id: string,
     toFloorIdx: number
   ) => void;
   bulkExplorerAction: (
     items: Array<{
       floorIndex: number;
-      kind: 'wall' | 'door' | 'window' | 'opening' | 'room' | 'stair' | 'furniture';
+      kind: 'wall' | 'door' | 'window' | 'opening' | 'room' | 'stair' | 'furniture' | 'balcony';
       id: string;
     }>,
     action: 'delete' | 'hide' | 'show' | 'lock' | 'unlock'
@@ -1540,6 +1549,12 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
             stairs: f.stairs.map((st) => (st.id === id ? { ...st, name: trimmed } : st)),
           };
         }
+        if (kind === 'balcony') {
+          return {
+            ...f,
+            balconies: (f.balconies ?? []).map((b) => (b.id === id ? { ...b, name: trimmed } : b)),
+          };
+        }
         return {
           ...f,
           furniture: f.furniture.map((it) => (it.id === id ? { ...it, name: trimmed } : it)),
@@ -1578,6 +1593,14 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
           return {
             ...f,
             stairs: f.stairs.map((st) => (st.id === id ? { ...st, hidden: !st.hidden } : st)),
+          };
+        }
+        if (kind === 'balcony') {
+          return {
+            ...f,
+            balconies: (f.balconies ?? []).map((b) =>
+              b.id === id ? { ...b, hidden: !b.hidden } : b
+            ),
           };
         }
         return {
@@ -1620,6 +1643,11 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
           const allHidden = f.stairs.length > 0 && f.stairs.every((st) => st.hidden);
           return { ...f, stairs: f.stairs.map((st) => ({ ...st, hidden: !allHidden })) };
         }
+        if (kind === 'balcony') {
+          const list = f.balconies ?? [];
+          const allHidden = list.length > 0 && list.every((b) => b.hidden);
+          return { ...f, balconies: list.map((b) => ({ ...b, hidden: !allHidden })) };
+        }
         const allHidden = f.furniture.length > 0 && f.furniture.every((it) => it.hidden);
         return { ...f, furniture: f.furniture.map((it) => ({ ...it, hidden: !allHidden })) };
       });
@@ -1658,6 +1686,14 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
             stairs: f.stairs.map((st) => (st.id === id ? { ...st, locked: !st.locked } : st)),
           };
         }
+        if (kind === 'balcony') {
+          return {
+            ...f,
+            balconies: (f.balconies ?? []).map((b) =>
+              b.id === id ? { ...b, locked: !b.locked } : b
+            ),
+          };
+        }
         return {
           ...f,
           furniture: f.furniture.map((it) => (it.id === id ? { ...it, locked: !it.locked } : it)),
@@ -1685,6 +1721,13 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
           (f) => f.id !== id
         );
         nextFloors[toFloorIdx].furniture.push(item);
+      } else if (kind === 'balcony') {
+        const bal = (nextFloors[fromFloorIdx].balconies ?? []).find((b) => b.id === id);
+        if (!bal || bal.locked) return s;
+        nextFloors[fromFloorIdx].balconies = (nextFloors[fromFloorIdx].balconies ?? []).filter(
+          (b) => b.id !== id
+        );
+        nextFloors[toFloorIdx].balconies = [...(nextFloors[toFloorIdx].balconies ?? []), bal];
       } else {
         const st = nextFloors[fromFloorIdx].stairs.find((x) => x.id === id);
         if (!st || st.locked) return s;
@@ -1730,6 +1773,11 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
           } else if (entry.kind === 'stair') {
             const st = f.stairs.find((x) => x.id === entry.id);
             if (st && !st.locked) f.stairs = f.stairs.filter((x) => x.id !== entry.id);
+          } else if (entry.kind === 'balcony') {
+            const b = (f.balconies ?? []).find((x) => x.id === entry.id);
+            if (b && !b.locked) {
+              f.balconies = (f.balconies ?? []).filter((x) => x.id !== entry.id);
+            }
           } else if (entry.kind === 'furniture') {
             const it = f.furniture.find((x) => x.id === entry.id);
             if (it && !it.locked) f.furniture = f.furniture.filter((x) => x.id !== entry.id);
@@ -1745,6 +1793,10 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
             f.rooms = f.rooms.map((x) => (x.id === entry.id ? { ...x, [prop]: val } : x));
           } else if (entry.kind === 'stair') {
             f.stairs = f.stairs.map((x) => (x.id === entry.id ? { ...x, [prop]: val } : x));
+          } else if (entry.kind === 'balcony') {
+            f.balconies = (f.balconies ?? []).map((x) =>
+              x.id === entry.id ? { ...x, [prop]: val } : x
+            );
           } else if (entry.kind === 'furniture') {
             f.furniture = f.furniture.map((x) => (x.id === entry.id ? { ...x, [prop]: val } : x));
           }
@@ -1757,4 +1809,202 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
         project: { ...s.project, floors: nextFloors, updatedAt: Date.now() },
       };
     }),
+
+  addBalcony: (partial) => {
+    const id = nextId('balcony');
+    set((s) => {
+      const idx = s.project.activeFloorIndex;
+      const floor = s.project.floors[idx];
+      if (!floor) return s;
+      const count = (floor.balconies ?? []).length + 1;
+      const defaultPos: Point2D = {
+        x: s.project.plot.widthM / 2,
+        y: Math.max(0.8, s.project.plot.setbacksM.north / 2 + 1),
+      };
+      const newBalcony: Balcony = {
+        id,
+        name: partial?.name ?? `Balcony ${count}`,
+        shape: (partial?.shape as BalconyShape) ?? 'rect',
+        position: partial?.position ?? defaultPos,
+        rotationDeg: partial?.rotationDeg ?? 0,
+        widthM: partial?.widthM ?? 3.0,
+        depthM: partial?.depthM ?? 1.5,
+        floorThicknessM: partial?.floorThicknessM ?? 0.16,
+        wallOffsetM: partial?.wallOffsetM ?? 0,
+        vertices: partial?.vertices,
+        railing: partial?.railing ?? {
+          style: 'modern_glass',
+          heightM: 1.05,
+          thicknessM: 0.05,
+          material: 'glass',
+          color: '#334155',
+          glassOpacity: 0.35,
+          barCount: 3,
+          barSpacingM: 0.12,
+          handrailStyle: 'flat',
+          postStyle: 'square',
+          edges: { front: true, left: true, right: true, back: false },
+        },
+        floor: partial?.floor ?? {
+          material: 'wooden_decking',
+          color: '#8b5a2b',
+          finish: 'textured',
+        },
+        hasPergola: partial?.hasPergola ?? false,
+        hasPrivacyScreen: partial?.hasPrivacyScreen ?? false,
+        privacySide: partial?.privacySide ?? 'left',
+      };
+      const nextFloors = s.project.floors.map((f, fIdx) =>
+        fIdx === idx ? { ...f, balconies: [...(f.balconies ?? []), newBalcony] } : f
+      );
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: { ...s.project, floors: nextFloors, updatedAt: Date.now() },
+      };
+    });
+    return id;
+  },
+
+  updateBalcony: (balconyId, patch, recordUndo = true) =>
+    set((s) => {
+      const idx = s.project.activeFloorIndex;
+      const floor = s.project.floors[idx];
+      if (!floor) return s;
+      const target = (floor.balconies ?? []).find((b) => b.id === balconyId);
+      if (!target || (target.locked && patch.locked === undefined)) return s;
+      const nextFloors = s.project.floors.map((f, fIdx) =>
+        fIdx === idx
+          ? {
+              ...f,
+              balconies: (f.balconies ?? []).map((b) =>
+                b.id === balconyId
+                  ? {
+                      ...b,
+                      ...patch,
+                      railing: patch.railing ? { ...b.railing, ...patch.railing } : b.railing,
+                      floor: patch.floor ? { ...b.floor, ...patch.floor } : b.floor,
+                    }
+                  : b
+              ),
+            }
+          : f
+      );
+      return {
+        undoStack: recordUndo
+          ? [...s.undoStack.slice(-29), cloneFloors(s.project.floors)]
+          : s.undoStack,
+        redoStack: recordUndo ? [] : s.redoStack,
+        project: { ...s.project, floors: nextFloors, updatedAt: Date.now() },
+      };
+    }),
+
+  deleteBalcony: (balconyId) =>
+    set((s) => {
+      const idx = s.project.activeFloorIndex;
+      const floor = s.project.floors[idx];
+      if (!floor) return s;
+      const target = (floor.balconies ?? []).find((b) => b.id === balconyId);
+      if (!target || target.locked) return s;
+      const nextFloors = s.project.floors.map((f, fIdx) =>
+        fIdx === idx
+          ? { ...f, balconies: (f.balconies ?? []).filter((b) => b.id !== balconyId) }
+          : f
+      );
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: { ...s.project, floors: nextFloors, updatedAt: Date.now() },
+      };
+    }),
+
+  duplicateBalcony: (balconyId) => {
+    const newId = nextId('balcony');
+    let created = false;
+    set((s) => {
+      const idx = s.project.activeFloorIndex;
+      const floor = s.project.floors[idx];
+      if (!floor) return s;
+      const src = (floor.balconies ?? []).find((b) => b.id === balconyId);
+      if (!src) return s;
+      created = true;
+      const clone: Balcony = {
+        ...JSON.parse(JSON.stringify(src)),
+        id: newId,
+        name: `${src.name} Copy`,
+        locked: false,
+        position: { x: src.position.x + 0.5, y: src.position.y + 0.5 },
+      };
+      const nextFloors = s.project.floors.map((f, fIdx) =>
+        fIdx === idx ? { ...f, balconies: [...(f.balconies ?? []), clone] } : f
+      );
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: { ...s.project, floors: nextFloors, updatedAt: Date.now() },
+      };
+    });
+    return created ? newId : null;
+  },
+
+  addBalconyDoor: (balconyId) => {
+    const doorId = nextId('door');
+    let created = false;
+    set((s) => {
+      const idx = s.project.activeFloorIndex;
+      const floor = s.project.floors[idx];
+      if (!floor || floor.walls.length === 0) return s;
+      const bal = (floor.balconies ?? []).find((b) => b.id === balconyId);
+      if (!bal) return s;
+      // Find nearest wall to balcony center
+      let bestWall: Wall | null = null;
+      let bestDist = Infinity;
+      let bestT = 0.5;
+      for (const w of floor.walls) {
+        const dx = w.end.x - w.start.x;
+        const dy = w.end.y - w.start.y;
+        const lenSq = dx * dx + dy * dy;
+        if (lenSq < 0.25) continue;
+        const t = Math.max(
+          0.15,
+          Math.min(
+            0.85,
+            ((bal.position.x - w.start.x) * dx + (bal.position.y - w.start.y) * dy) / lenSq
+          )
+        );
+        const px = w.start.x + t * dx;
+        const py = w.start.y + t * dy;
+        const d = Math.hypot(px - bal.position.x, py - bal.position.y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestWall = w;
+          bestT = t;
+        }
+      }
+      if (!bestWall) return s;
+      const wallLen = distance2D(bestWall.start, bestWall.end);
+      const doorWidth = Math.min(1.8, Math.max(0.9, wallLen * 0.5));
+      const newDoor: Opening = {
+        id: doorId,
+        name: `${bal.name} Sliding Door`,
+        wallId: bestWall.id,
+        type: 'door',
+        offsetM: Math.max(doorWidth / 2 + 0.1, Math.min(wallLen - doorWidth / 2 - 0.1, bestT * wallLen)),
+        widthM: doorWidth,
+        heightM: 2.15,
+        sillHeightM: 0,
+        swing: 'left',
+      };
+      created = true;
+      const nextFloors = s.project.floors.map((f, fIdx) =>
+        fIdx === idx ? { ...f, openings: [...f.openings, newDoor] } : f
+      );
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: { ...s.project, floors: nextFloors, updatedAt: Date.now() },
+      };
+    });
+    return created ? doorId : null;
+  },
 }));

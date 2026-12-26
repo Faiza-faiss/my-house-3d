@@ -64,6 +64,7 @@ interface RoomsSidebarProps {
   selectedStairId: string | null;
   setSelectedStairId: (id: string | null) => void;
   onOpenStairCatalogue?: () => void;
+  onSelectBalcony?: (id: string | null) => void;
   onRoomPreview?: (vertices: Point2D[] | null) => void;
 }
 
@@ -83,6 +84,7 @@ export function RoomsSidebar({
   selectedStairId,
   setSelectedStairId,
   onOpenStairCatalogue,
+  onSelectBalcony,
   onRoomPreview,
 }: RoomsSidebarProps) {
   const {
@@ -105,6 +107,7 @@ export function RoomsSidebar({
     deleteOpening,
     updateStair,
     deleteStair,
+    addBalcony,
     pushHistory,
   } = useHouseStore();
 
@@ -333,6 +336,24 @@ export function RoomsSidebar({
           onClick={() => onOpenStairCatalogue?.()}
         >
           <Sparkles size={15} /> Browse 50+ Staircase Styles
+        </button>
+
+        <button
+          type="button"
+          className="btn-secondary icon-text-btn"
+          onClick={() => {
+            const id = addBalcony();
+            if (id) {
+              setSelectedWallId(null);
+              setSelectedRoomId(null);
+              setSelectedOpeningId(null);
+              setSelectedStairId(null);
+              onSelectBalcony?.(id);
+              setTool('select');
+            }
+          }}
+        >
+          <Layers size={15} /> Add Balcony
         </button>
 
         <button

@@ -29,6 +29,7 @@ export type ExplorerKind =
   | 'opening'
   | 'room'
   | 'stair'
+  | 'balcony'
   | 'furniture';
 
 export interface ExplorerEntry {
@@ -66,11 +67,13 @@ export function ObjectExplorerPanel({
     duplicateWall,
     duplicateOpening,
     duplicateStair,
+    duplicateBalcony,
     duplicateFurniture,
     deleteWall,
     deleteOpening,
     deleteRoom,
     deleteStair,
+    deleteBalcony,
     deleteFurniture,
     setActiveFloor,
   } = useHouseStore();
@@ -164,6 +167,15 @@ export function ObjectExplorerPanel({
         locked: Boolean(st.locked),
       }));
 
+      const balconies: ExplorerEntry[] = (floor.balconies ?? []).map((b, i) => ({
+        floorIndex,
+        kind: 'balcony',
+        id: b.id,
+        name: b.name || `Balcony ${String(i + 1).padStart(3, '0')}`,
+        hidden: Boolean(b.hidden),
+        locked: Boolean(b.locked),
+      }));
+
       const groups = [
         { kind: 'wall' as const, label: 'Walls', items: walls },
         { kind: 'door' as const, label: 'Doors', items: doors },
@@ -174,6 +186,7 @@ export function ObjectExplorerPanel({
         { kind: 'room' as const, label: 'Rooms', items: rooms },
         { kind: 'furniture' as const, label: 'Furniture', items: furniture },
         { kind: 'stair' as const, label: 'Staircases', items: stairs },
+        { kind: 'balcony' as const, label: 'Balconies', items: balconies },
       ]
         .filter((g) => catFilter === 'all' || g.kind === catFilter)
         .map((g) => ({
@@ -209,6 +222,8 @@ export function ObjectExplorerPanel({
         return <Square size={13} />;
       case 'stair':
         return <Footprints size={13} />;
+      case 'balcony':
+        return <Layers size={13} />;
       case 'furniture':
         return <Armchair size={13} />;
     }
@@ -251,6 +266,7 @@ export function ObjectExplorerPanel({
       deleteOpening(entry.id);
     else if (entry.kind === 'room') deleteRoom(entry.id);
     else if (entry.kind === 'stair') deleteStair(entry.id);
+    else if (entry.kind === 'balcony') deleteBalcony(entry.id);
     else deleteFurniture(entry.id);
     onToast(`Deleted ${entry.name}`);
   };
@@ -261,6 +277,7 @@ export function ObjectExplorerPanel({
     else if (entry.kind === 'door' || entry.kind === 'window' || entry.kind === 'opening')
       duplicateOpening(entry.id);
     else if (entry.kind === 'stair') duplicateStair(entry.id);
+    else if (entry.kind === 'balcony') duplicateBalcony(entry.id);
     else if (entry.kind === 'furniture') duplicateFurniture(entry.id);
   };
 
@@ -307,6 +324,7 @@ export function ObjectExplorerPanel({
               { id: 'room', label: 'Rooms' },
               { id: 'furniture', label: 'Furniture' },
               { id: 'stair', label: 'Stairs' },
+              { id: 'balcony', label: 'Balconies' },
             ] as const
           ).map((f) => (
             <button
@@ -575,7 +593,9 @@ export function ObjectExplorerPanel({
               <Copy size={13} /> Duplicate
             </button>
           )}
-          {(ctxMenu.entry.kind === 'furniture' || ctxMenu.entry.kind === 'stair') &&
+          {(ctxMenu.entry.kind === 'furniture' ||
+            ctxMenu.entry.kind === 'stair' ||
+            ctxMenu.entry.kind === 'balcony') &&
             project.floors.length > 1 &&
             project.floors.map(
               (fl, idx) =>
@@ -587,7 +607,7 @@ export function ObjectExplorerPanel({
                     onClick={() => {
                       moveObjectToFloor(
                         ctxMenu.entry.floorIndex,
-                        ctxMenu.entry.kind as 'furniture' | 'stair',
+                        ctxMenu.entry.kind as 'furniture' | 'stair' | 'balcony',
                         ctxMenu.entry.id,
                         idx
                       );

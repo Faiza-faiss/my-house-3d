@@ -20,6 +20,7 @@ export type ContextTarget =
   | { kind: 'opening'; id: string; x: number; y: number }
   | { kind: 'furniture'; id: string; x: number; y: number }
   | { kind: 'stair'; id: string; x: number; y: number }
+  | { kind: 'balcony'; id: string; x: number; y: number }
   | { kind: 'room'; id: string; x: number; y: number };
 
 interface ContextMenuProps {
@@ -54,6 +55,10 @@ export function ContextMenu({
     updateStair,
     duplicateStair,
     deleteStair,
+    updateBalcony,
+    duplicateBalcony,
+    deleteBalcony,
+    addBalconyDoor,
     deleteRoom,
   } = useHouseStore();
 
@@ -85,6 +90,8 @@ export function ContextMenu({
   const furn =
     target.kind === 'furniture' ? floor.furniture.find((f) => f.id === target.id) : null;
   const stair = target.kind === 'stair' ? floor.stairs.find((s) => s.id === target.id) : null;
+  const balcony =
+    target.kind === 'balcony' ? (floor.balconies ?? []).find((b) => b.id === target.id) : null;
   const room = target.kind === 'room' ? floor.rooms.find((r) => r.id === target.id) : null;
 
   return (
@@ -101,6 +108,7 @@ export function ContextMenu({
         {target.kind === 'opening' && 'Opening'}
         {target.kind === 'furniture' && (furn?.name ?? 'Furniture')}
         {target.kind === 'stair' && (stair?.name ?? 'Staircase')}
+        {target.kind === 'balcony' && (balcony?.name ?? 'Balcony')}
         {target.kind === 'room' && (room?.name ?? 'Room')}
       </div>
 
@@ -357,6 +365,68 @@ export function ContextMenu({
             }}
           >
             <Trash2 size={14} /> Delete Stairs
+          </button>
+        </>
+      )}
+
+      {balcony && (
+        <>
+          <button
+            type="button"
+            className="context-item"
+            onClick={() => {
+              updateBalcony(balcony.id, { rotationDeg: (balcony.rotationDeg + 90) % 360 }, true);
+              onClose();
+            }}
+          >
+            <RotateCw size={14} /> Rotate 90°
+          </button>
+          <button
+            type="button"
+            className="context-item"
+            onClick={() => {
+              const did = addBalconyDoor(balcony.id);
+              onToast(did ? 'Added balcony sliding door' : 'No nearby wall found for door');
+              onClose();
+            }}
+          >
+            <FlipHorizontal size={14} /> Add Balcony Door
+          </button>
+          <button
+            type="button"
+            className="context-item"
+            onClick={() => {
+              updateBalcony(balcony.id, { locked: !balcony.locked }, true);
+              onToast(balcony.locked ? 'Unlocked balcony' : 'Locked balcony');
+              onClose();
+            }}
+          >
+            {balcony.locked ? <Unlock size={14} /> : <Lock size={14} />}
+            {balcony.locked ? 'Unlock' : 'Lock'}
+          </button>
+          <button
+            type="button"
+            className="context-item"
+            onClick={() => {
+              const nid = duplicateBalcony(balcony.id);
+              if (nid) onSelectTarget('balcony', nid);
+              onClose();
+            }}
+          >
+            <Copy size={14} /> Duplicate Balcony
+          </button>
+          <div className="context-sep" />
+          <button
+            type="button"
+            className="context-item danger"
+            onClick={() => {
+              deleteBalcony(balcony.id);
+              onSelectTarget('balcony', null);
+              onToast(`Deleted ${balcony.name}`);
+              onClose();
+            }}
+          >
+            <Trash2 size={14} /> Delete Balcony
           </button>
         </>
       )}

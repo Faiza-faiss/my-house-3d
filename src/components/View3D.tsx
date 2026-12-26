@@ -28,6 +28,7 @@ import { checkFurnitureWarnings } from '../utils/furnitureCollision';
 import { distance2D, getBoundingBox, getPlotVertices, polygonAreaSqM } from '../utils/geometry';
 import { formatArea } from '../utils/units';
 import { isInsideStair, resolveWalkCollision } from '../utils/walkCollision';
+import { BalconyModel3D } from './balcony/BalconyModel3D';
 import { FurnitureModel3D } from './furniture/FurnitureModel3D';
 import { StaircaseModel3D } from './stairs/StaircaseModel3D';
 import type { ContextTarget } from './ContextMenu';
@@ -41,6 +42,8 @@ interface View3DProps {
   onExitWalk: () => void;
   selectedFurnitureId?: string | null;
   onSelectFurniture?: (id: string | null) => void;
+  selectedBalconyId?: string | null;
+  onSelectBalcony?: (id: string | null) => void;
   onOpenContextMenu?: (target: ContextTarget) => void;
 }
 
@@ -229,6 +232,8 @@ const Floor3D = memo(function Floor3D({
   onSelectRoom,
   selectedFurnitureId,
   onSelectFurniture,
+  selectedBalconyId,
+  onSelectBalcony,
   onStartDragFurniture,
   onStartRotateFurniture,
   onOpenContextMenu,
@@ -245,6 +250,8 @@ const Floor3D = memo(function Floor3D({
   onSelectRoom: (center: Point2D) => void;
   selectedFurnitureId?: string | null;
   onSelectFurniture?: (id: string | null) => void;
+  selectedBalconyId?: string | null;
+  onSelectBalcony?: (id: string | null) => void;
   onStartDragFurniture?: (id: string, hit: { x: number; z: number }, baseY: number) => void;
   onStartRotateFurniture?: (id: string, baseY: number) => void;
   onOpenContextMenu?: (target: ContextTarget) => void;
@@ -376,6 +383,18 @@ const Floor3D = memo(function Floor3D({
         .filter((s) => !s.hidden)
         .map((s) => (
           <StaircaseModel3D key={s.id} stair={s} baseY={baseY} floorHeightM={floor.heightM} />
+        ))}
+
+      {(floor.balconies ?? [])
+        .filter((b) => !b.hidden)
+        .map((b) => (
+          <BalconyModel3D
+            key={b.id}
+            balcony={b}
+            baseY={baseY}
+            selected={b.id === selectedBalconyId}
+            onSelect={(id) => onSelectBalcony?.(id)}
+          />
         ))}
 
       {showFurniture &&
@@ -707,6 +726,8 @@ export function View3D({
   onExitWalk,
   selectedFurnitureId,
   onSelectFurniture,
+  selectedBalconyId,
+  onSelectBalcony,
   onOpenContextMenu,
 }: View3DProps) {
   const { project, setActiveFloor, updateFurniture, pushHistory } = useHouseStore();
@@ -1055,6 +1076,8 @@ export function View3D({
               onSelectRoom={(center) => handleSelectRoom(center, baseY)}
               selectedFurnitureId={selectedFurnitureId}
               onSelectFurniture={onSelectFurniture}
+              selectedBalconyId={selectedBalconyId}
+              onSelectBalcony={onSelectBalcony}
               onStartDragFurniture={handleStartDragFurniture}
               onStartRotateFurniture={handleStartRotateFurniture}
               onOpenContextMenu={onOpenContextMenu}

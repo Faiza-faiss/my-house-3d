@@ -5,6 +5,7 @@ import { AlertTriangle, Maximize, Ruler, ZoomIn, ZoomOut } from 'lucide-react';
 import { useHouseStore } from '../store/useHouseStore';
 import type { Point2D } from '../types/house';
 import { distance2D, getBoundingBox, getBuildableRect, getPlotVertices, polygonAreaSqM } from '../utils/geometry';
+import { getBalconyRailingSegments, getLocalBalconyVertices } from '../utils/balconyGeometry';
 import { formatArea, formatLength, parseLengthInput } from '../utils/units';
 import { detectOverlappingWalls } from '../utils/wallOverlap';
 import { simplifyFreehandToWalls, snapPoint, type SnapResult } from '../utils/wallGeometry';
@@ -25,6 +26,8 @@ interface RoomsEditor2DProps {
   setSelectedStairId: (id: string | null) => void;
   selectedFurnitureId?: string | null;
   setSelectedFurnitureId?: (id: string | null) => void;
+  selectedBalconyId?: string | null;
+  setSelectedBalconyId?: (id: string | null) => void;
   selectedWallEndpoint?: 'start' | 'end' | null;
   setSelectedWallEndpoint?: (ep: 'start' | 'end' | null) => void;
   selectedRoomVertexIdx?: number | null;
@@ -47,6 +50,8 @@ export function RoomsEditor2D({
   setSelectedStairId,
   selectedFurnitureId,
   setSelectedFurnitureId,
+  selectedBalconyId,
+  setSelectedBalconyId,
   selectedWallEndpoint,
   setSelectedWallEndpoint,
   selectedRoomVertexIdx,
@@ -63,6 +68,7 @@ export function RoomsEditor2D({
     addStair,
     updateStair,
     updateFurniture,
+    updateBalcony,
     updateRoomVertices,
     pushHistory,
   } = useHouseStore();
@@ -163,6 +169,7 @@ export function RoomsEditor2D({
         setSelectedOpeningId(null);
         setSelectedStairId(null);
         setSelectedFurnitureId?.(null);
+        setSelectedBalconyId?.(null);
         setSelectedWallEndpoint?.(null);
         setSelectedRoomVertexIdx?.(null);
         const pos = stage.getPointerPosition();
@@ -650,6 +657,85 @@ export function RoomsEditor2D({
                   fontSize={9}
                   fontStyle="bold"
                   fill="#334155"
+                />
+              </Group>
+            );
+          })}
+
+          {/* Balconies in 2D */}
+          {(floor.balconies ?? []).map((bal) => {
+            if (bal.hidden) return null;
+            const cx = bal.position.x * ppm + pan.x;
+            const cy = bal.position.y * ppm + pan.y;
+            const localVerts = getLocalBalconyVertices(bal);
+            const flatPts = localVerts.flatMap((v) => [v.x * ppm, v.y * ppm]);
+            const railSegs = getBalconyRailingSegments(bal);
+            const isSel = bal.id === selectedBalconyId;
+            return (
+              <Group
+                key={bal.id}
+                x={cx}
+                y={cy}
+                rotation={bal.rotationDeg}
+                draggable={tool === 'select' && !bal.locked}
+                onDragStart={() => pushHistory()}
+                onDragEnd={(ev) => {
+                  const pt = stageToMeters(ev.target.x(), ev.target.y());
+                  const snapped = snapPoint(pt, floor.walls, plotVertices, gridSizeM, snapEnabled, 0.35);
+                  updateBalcony(bal.id, { position: snapped.point }, false);
+                }}
+                onClick={(ev) => {
+                  if (tool === 'select') {
+                    ev.cancelBubble = true;
+                    setSelectedWallId(null);
+                    setSelectedRoomId(null);
+                    setSelectedOpeningId(null);
+                    setSelectedStairId(null);
+                    setSelectedFurnitureId?.(null);
+                    setSelectedBalconyId?.(bal.id);
+                  }
+                }}
+                onContextMenu={(ev) => {
+                  ev.evt.preventDefault();
+                  ev.cancelBubble = true;
+                  setSelectedWallId(null);
+                  setSelectedRoomId(null);
+                  setSelectedOpeningId(null);
+                  setSelectedStairId(null);
+                  setSelectedFurnitureId?.(null);
+                  setSelectedBalconyId?.(bal.id);
+                  onOpenContextMenu?.({
+                    kind: 'balcony',
+                    id: bal.id,
+                    x: ev.evt.clientX,
+                    y: ev.evt.clientY,
+                  });
+                }}
+              >
+                <Line
+                  points={flatPts}
+                  closed
+                  fill={isSel ? 'rgba(14, 165, 233, 0.25)' : 'rgba(203, 213, 225, 0.45)'}
+                  stroke={isSel ? '#0284c7' : '#64748b'}
+                  strokeWidth={isSel ? 2.5 : 1.2}
+                />
+                {railSegs.map((seg, idx) => (
+                  <Line
+                    key={idx}
+                    points={[seg.start.x * ppm, seg.start.y * ppm, seg.end.x * ppm, seg.end.y * ppm]}
+                    stroke={isSel ? '#0369a1' : bal.railing.color}
+                    strokeWidth={3}
+                  />
+                ))}
+                <Text
+                  x={-(bal.widthM * ppm) / 2}
+                  y={-7}
+                  width={bal.widthM * ppm}
+                  align="center"
+                  text={bal.name}
+                  fontSize={10}
+                  fontStyle="bold"
+                  fill="#0f172a"
                 />
               </Group>
             );

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Copy, Eraser, FlipHorizontal, RotateCw, Scissors, Sparkles, Trash2 } from 'lucide-react';
+import { Copy, DoorOpen, Eraser, FlipHorizontal, Lock, RotateCw, Scissors, Sparkles, Trash2, Unlock } from 'lucide-react';
 import {
   STAIR_COLORS,
   STAIR_MATERIALS,
@@ -8,6 +8,9 @@ import {
 } from '../data/staircaseCatalogue';
 import { useHouseStore } from '../store/useHouseStore';
 import type {
+  BalconyFloorMaterial,
+  BalconyRailingStyle,
+  BalconyShape,
   LengthUnit,
   Point2D,
   Stair,
@@ -15,6 +18,7 @@ import type {
   StairRailingStyle,
   StairStepDesign,
 } from '../types/house';
+import { getBalconyAreaSqM } from '../utils/balconyGeometry';
 import { distance2D, getBoundingBox, polygonAreaSqM } from '../utils/geometry';
 import { resizeRoomAndWalls } from '../utils/roomResize';
 import { formatArea, formatLength, LENGTH_UNIT_LABELS, parseLengthInput } from '../utils/units';
@@ -29,6 +33,8 @@ interface RoomsRightInspectorProps {
   setSelectedOpeningId: (id: string | null) => void;
   selectedStairId: string | null;
   setSelectedStairId: (id: string | null) => void;
+  selectedBalconyId?: string | null;
+  setSelectedBalconyId?: (id: string | null) => void;
   onOpenStairCatalogue: () => void;
   onRoomPreview?: (vertices: Point2D[] | null) => void;
 }
@@ -42,6 +48,8 @@ export function RoomsRightInspector({
   setSelectedOpeningId,
   selectedStairId,
   setSelectedStairId,
+  selectedBalconyId,
+  setSelectedBalconyId,
   onOpenStairCatalogue,
   onRoomPreview,
 }: RoomsRightInspectorProps) {
@@ -64,6 +72,10 @@ export function RoomsRightInspector({
     updateStair,
     duplicateStair,
     deleteStair,
+    updateBalcony,
+    duplicateBalcony,
+    deleteBalcony,
+    addBalconyDoor,
     pushHistory,
   } = useHouseStore();
 
@@ -74,6 +86,9 @@ export function RoomsRightInspector({
   const selectedRoom = floor.rooms.find((r) => r.id === selectedRoomId) ?? null;
   const selectedOpening = floor.openings.find((o) => o.id === selectedOpeningId) ?? null;
   const selectedStair = floor.stairs.find((s) => s.id === selectedStairId) ?? null;
+  const selectedBalcony =
+    (floor.balconies ?? []).find((b) => b.id === selectedBalconyId) ?? null;
+  const [balconyTab, setBalconyTab] = useState<'shape' | 'railing' | 'floor'>('shape');
 
   const roomBox = selectedRoom ? getBoundingBox(selectedRoom.vertices) : null;
   const [draftRoomW, setDraftRoomW] = useState('');
@@ -167,7 +182,7 @@ export function RoomsRightInspector({
     });
   };
 
-  if (!selectedWall && !selectedRoom && !selectedOpening && !selectedStair) {
+  if (!selectedWall && !selectedRoom && !selectedOpening && !selectedStair && !selectedBalcony) {
     return (
       <div className="panel-scroll">
         <section className="card">
@@ -667,6 +682,523 @@ export function RoomsRightInspector({
           <button type="button" className="btn-primary icon-text-btn" onClick={onOpenStairCatalogue}>
             <Sparkles size={14} /> Change Staircase Style
           </button>
+        </section>
+      )}
+
+      {selectedBalcony && (
+        <section className="card">
+          <div className="label-row">
+            <h3 className="card-title">{selectedBalcony.name}</h3>
+            <div style={{ display: 'flex', gap: 4 }}>
+              <button
+                type="button"
+                className="icon-btn"
+                title={selectedBalcony.locked ? 'Unlock Balcony' : 'Lock Balcony'}
+                onClick={() =>
+                  updateBalcony(selectedBalcony.id, { locked: !selectedBalcony.locked }, true)
+                }
+              >
+                {selectedBalcony.locked ? <Lock size={14} /> : <Unlock size={14} />}
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                title="Delete Balcony"
+                onClick={() => {
+                  deleteBalcony(selectedBalcony.id);
+                  setSelectedBalconyId?.(null);
+                }}
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          </div>
+
+          <div className="segmented" style={{ marginBottom: 10 }}>
+            <button
+              type="button"
+              className={`seg-btn ${balconyTab === 'shape' ? 'active' : ''}`}
+              onClick={() => setBalconyTab('shape')}
+            >
+              Shape & Size
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${balconyTab === 'railing' ? 'active' : ''}`}
+              onClick={() => setBalconyTab('railing')}
+            >
+              Railing
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${balconyTab === 'floor' ? 'active' : ''}`}
+              onClick={() => setBalconyTab('floor')}
+            >
+              Floor & Extras
+            </button>
+          </div>
+
+          {balconyTab === 'shape' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="field-group">
+                <label className="field-label">Balcony Name</label>
+                <input
+                  type="text"
+                  className="text-input"
+                  value={selectedBalcony.name}
+                  onChange={(e) => updateBalcony(selectedBalcony.id, { name: e.target.value }, false)}
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label">Shape</label>
+                <select
+                  className="text-input"
+                  value={selectedBalcony.shape}
+                  onChange={(e) =>
+                    updateBalcony(
+                      selectedBalcony.id,
+                      { shape: e.target.value as BalconyShape },
+                      true
+                    )
+                  }
+                >
+                  <option value="rect">Rectangular</option>
+                  <option value="square">Square</option>
+                  <option value="l_shape">L-Shaped</option>
+                  <option value="curved">Curved</option>
+                  <option value="semi_circular">Semi-Circular</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </div>
+
+              <div className="grid-2">
+                <LengthInput
+                  label="Width"
+                  valueM={selectedBalcony.widthM}
+                  unit={units.length}
+                  minM={0.6}
+                  maxM={20}
+                  onChangeM={(w) => updateBalcony(selectedBalcony.id, { widthM: w }, true)}
+                />
+                <LengthInput
+                  label="Depth"
+                  valueM={selectedBalcony.depthM}
+                  unit={units.length}
+                  minM={0.5}
+                  maxM={12}
+                  onChangeM={(d) => updateBalcony(selectedBalcony.id, { depthM: d }, true)}
+                />
+              </div>
+
+              <div className="grid-2">
+                <LengthInput
+                  label="Slab Thickness"
+                  valueM={selectedBalcony.floorThicknessM}
+                  unit={units.length}
+                  minM={0.08}
+                  maxM={0.6}
+                  onChangeM={(t) => updateBalcony(selectedBalcony.id, { floorThicknessM: t }, true)}
+                />
+                <LengthInput
+                  label="Wall Offset"
+                  valueM={selectedBalcony.wallOffsetM}
+                  unit={units.length}
+                  minM={-1}
+                  maxM={3}
+                  onChangeM={(o) => updateBalcony(selectedBalcony.id, { wallOffsetM: o }, true)}
+                />
+              </div>
+
+              <div className="label-row">
+                <span className="muted-text">Area</span>
+                <strong>{formatArea(getBalconyAreaSqM(selectedBalcony), units.area)}</strong>
+              </div>
+
+              <div className="btn-row">
+                <button
+                  type="button"
+                  className="btn-secondary icon-text-btn"
+                  onClick={() =>
+                    updateBalcony(
+                      selectedBalcony.id,
+                      { rotationDeg: (selectedBalcony.rotationDeg + 90) % 360 },
+                      true
+                    )
+                  }
+                >
+                  <RotateCw size={14} /> Rotate 90°
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary icon-text-btn"
+                  onClick={() => {
+                    const nid = duplicateBalcony(selectedBalcony.id);
+                    if (nid) setSelectedBalconyId?.(nid);
+                  }}
+                >
+                  <Copy size={14} /> Duplicate
+                </button>
+              </div>
+            </div>
+          )}
+
+          {balconyTab === 'railing' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="field-group">
+                <label className="field-label">Railing Style</label>
+                <select
+                  className="text-input"
+                  value={selectedBalcony.railing.style}
+                  onChange={(e) =>
+                    updateBalcony(
+                      selectedBalcony.id,
+                      {
+                        railing: {
+                          ...selectedBalcony.railing,
+                          style: e.target.value as BalconyRailingStyle,
+                        },
+                      },
+                      true
+                    )
+                  }
+                >
+                  <option value="modern_glass">Modern Glass Railing</option>
+                  <option value="frameless_glass">Frameless Glass Railing</option>
+                  <option value="stainless_steel">Stainless Steel Railing</option>
+                  <option value="horizontal_bars">Horizontal Metal Bars</option>
+                  <option value="vertical_bars">Vertical Metal Bars</option>
+                  <option value="wooden">Wooden Railing</option>
+                  <option value="concrete_parapet">Concrete Parapet Railing</option>
+                  <option value="decorative_iron">Decorative Iron Railing</option>
+                  <option value="minimalist">Minimalist Railing</option>
+                  <option value="custom">Custom Railing</option>
+                </select>
+              </div>
+
+              <div className="grid-2">
+                <LengthInput
+                  label="Height"
+                  valueM={selectedBalcony.railing.heightM}
+                  unit={units.length}
+                  minM={0.6}
+                  maxM={1.8}
+                  onChangeM={(h) =>
+                    updateBalcony(
+                      selectedBalcony.id,
+                      { railing: { ...selectedBalcony.railing, heightM: h } },
+                      true
+                    )
+                  }
+                />
+                <LengthInput
+                  label="Thickness"
+                  valueM={selectedBalcony.railing.thicknessM}
+                  unit={units.length}
+                  minM={0.02}
+                  maxM={0.35}
+                  onChangeM={(t) =>
+                    updateBalcony(
+                      selectedBalcony.id,
+                      { railing: { ...selectedBalcony.railing, thicknessM: t } },
+                      true
+                    )
+                  }
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label">Railing Color</label>
+                <input
+                  type="color"
+                  value={selectedBalcony.railing.color}
+                  onChange={(e) =>
+                    updateBalcony(
+                      selectedBalcony.id,
+                      { railing: { ...selectedBalcony.railing, color: e.target.value } },
+                      true
+                    )
+                  }
+                />
+              </div>
+
+              {(selectedBalcony.railing.style === 'modern_glass' ||
+                selectedBalcony.railing.style === 'frameless_glass') && (
+                <div className="field-group">
+                  <label className="field-label">
+                    Glass Opacity ({Math.round(selectedBalcony.railing.glassOpacity * 100)}%)
+                  </label>
+                  <input
+                    type="range"
+                    min={0.15}
+                    max={0.85}
+                    step={0.05}
+                    value={selectedBalcony.railing.glassOpacity}
+                    onChange={(e) =>
+                      updateBalcony(
+                        selectedBalcony.id,
+                        {
+                          railing: {
+                            ...selectedBalcony.railing,
+                            glassOpacity: Number(e.target.value),
+                          },
+                        },
+                        false
+                      )
+                    }
+                  />
+                </div>
+              )}
+
+              {(selectedBalcony.railing.style === 'horizontal_bars' ||
+                selectedBalcony.railing.style === 'vertical_bars' ||
+                selectedBalcony.railing.style === 'decorative_iron' ||
+                selectedBalcony.railing.style === 'custom') && (
+                <div className="grid-2">
+                  <div className="field-group">
+                    <label className="field-label">Bar Count</label>
+                    <input
+                      type="number"
+                      className="text-input"
+                      min={1}
+                      max={12}
+                      value={selectedBalcony.railing.barCount}
+                      onChange={(e) =>
+                        updateBalcony(
+                          selectedBalcony.id,
+                          {
+                            railing: {
+                              ...selectedBalcony.railing,
+                              barCount: Math.max(1, Number(e.target.value) || 3),
+                            },
+                          },
+                          true
+                        )
+                      }
+                    />
+                  </div>
+                  <LengthInput
+                    label="Bar Spacing"
+                    valueM={selectedBalcony.railing.barSpacingM}
+                    unit={units.length}
+                    minM={0.06}
+                    maxM={0.4}
+                    onChangeM={(sp) =>
+                      updateBalcony(
+                        selectedBalcony.id,
+                        { railing: { ...selectedBalcony.railing, barSpacingM: sp } },
+                        true
+                      )
+                    }
+                  />
+                </div>
+              )}
+
+              <div className="grid-2">
+                <div className="field-group">
+                  <label className="field-label">Handrail</label>
+                  <select
+                    className="text-input"
+                    value={selectedBalcony.railing.handrailStyle}
+                    onChange={(e) =>
+                      updateBalcony(
+                        selectedBalcony.id,
+                        {
+                          railing: {
+                            ...selectedBalcony.railing,
+                            handrailStyle: e.target.value as 'round' | 'square' | 'flat',
+                          },
+                        },
+                        true
+                      )
+                    }
+                  >
+                    <option value="flat">Flat</option>
+                    <option value="square">Square</option>
+                    <option value="round">Round</option>
+                  </select>
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Posts</label>
+                  <select
+                    className="text-input"
+                    value={selectedBalcony.railing.postStyle}
+                    onChange={(e) =>
+                      updateBalcony(
+                        selectedBalcony.id,
+                        {
+                          railing: {
+                            ...selectedBalcony.railing,
+                            postStyle: e.target.value as 'round' | 'square' | 'minimal',
+                          },
+                        },
+                        true
+                      )
+                    }
+                  >
+                    <option value="square">Square</option>
+                    <option value="round">Round</option>
+                    <option value="minimal">Minimal</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="field-group">
+                <label className="field-label">Railing Edges (Open / Closed)</label>
+                <div className="grid-2" style={{ gap: 6 }}>
+                  {(['front', 'left', 'right', 'back'] as const).map((edgeKey) => (
+                    <label
+                      key={edgeKey}
+                      style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedBalcony.railing.edges[edgeKey]}
+                        onChange={(e) =>
+                          updateBalcony(
+                            selectedBalcony.id,
+                            {
+                              railing: {
+                                ...selectedBalcony.railing,
+                                edges: {
+                                  ...selectedBalcony.railing.edges,
+                                  [edgeKey]: e.target.checked,
+                                },
+                              },
+                            },
+                            true
+                          )
+                        }
+                      />
+                      <span style={{ textTransform: 'capitalize' }}>{edgeKey}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {balconyTab === 'floor' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="field-group">
+                <label className="field-label">Floor Material</label>
+                <select
+                  className="text-input"
+                  value={selectedBalcony.floor.material}
+                  onChange={(e) =>
+                    updateBalcony(
+                      selectedBalcony.id,
+                      {
+                        floor: {
+                          ...selectedBalcony.floor,
+                          material: e.target.value as BalconyFloorMaterial,
+                        },
+                      },
+                      true
+                    )
+                  }
+                >
+                  <option value="ceramic_tiles">Ceramic Tiles</option>
+                  <option value="marble">Marble</option>
+                  <option value="granite">Granite</option>
+                  <option value="wooden_decking">Wooden Decking</option>
+                  <option value="concrete">Concrete</option>
+                  <option value="outdoor_stone">Outdoor Stone</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </div>
+
+              <div className="grid-2">
+                <div className="field-group">
+                  <label className="field-label">Floor Color</label>
+                  <input
+                    type="color"
+                    value={selectedBalcony.floor.color}
+                    onChange={(e) =>
+                      updateBalcony(
+                        selectedBalcony.id,
+                        { floor: { ...selectedBalcony.floor, color: e.target.value } },
+                        true
+                      )
+                    }
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Finish</label>
+                  <select
+                    className="text-input"
+                    value={selectedBalcony.floor.finish}
+                    onChange={(e) =>
+                      updateBalcony(
+                        selectedBalcony.id,
+                        {
+                          floor: {
+                            ...selectedBalcony.floor,
+                            finish: e.target.value as 'matte' | 'glossy' | 'textured',
+                          },
+                        },
+                        true
+                      )
+                    }
+                  >
+                    <option value="textured">Textured</option>
+                    <option value="matte">Matte</option>
+                    <option value="glossy">Glossy</option>
+                  </select>
+                </div>
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(selectedBalcony.hasPergola)}
+                  onChange={(e) =>
+                    updateBalcony(selectedBalcony.id, { hasPergola: e.target.checked }, true)
+                  }
+                />
+                Include Overhead Pergola
+              </label>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(selectedBalcony.hasPrivacyScreen)}
+                  onChange={(e) =>
+                    updateBalcony(selectedBalcony.id, { hasPrivacyScreen: e.target.checked }, true)
+                  }
+                />
+                Include Privacy Screen
+              </label>
+
+              {selectedBalcony.hasPrivacyScreen && (
+                <div className="field-group">
+                  <label className="field-label">Privacy Screen Side</label>
+                  <select
+                    className="text-input"
+                    value={selectedBalcony.privacySide ?? 'left'}
+                    onChange={(e) =>
+                      updateBalcony(
+                        selectedBalcony.id,
+                        { privacySide: e.target.value as 'left' | 'right' },
+                        true
+                      )
+                    }
+                  >
+                    <option value="left">Left</option>
+                    <option value="right">Right</option>
+                  </select>
+                </div>
+              )}
+
+              <button
+                type="button"
+                className="btn-primary icon-text-btn"
+                onClick={() => addBalconyDoor(selectedBalcony.id)}
+              >
+                <DoorOpen size={14} /> Add Balcony Access Door
+              </button>
+            </div>
+          )}
         </section>
       )}
     </div>

@@ -245,6 +245,78 @@ export interface RoofConfig {
   overhangM: number;
 }
 
+export type BalconyShape =
+  | 'rect'
+  | 'square'
+  | 'l_shape'
+  | 'curved'
+  | 'semi_circular'
+  | 'custom';
+
+export type BalconyRailingStyle =
+  | 'modern_glass'
+  | 'frameless_glass'
+  | 'stainless_steel'
+  | 'horizontal_bars'
+  | 'vertical_bars'
+  | 'wooden'
+  | 'concrete_parapet'
+  | 'decorative_iron'
+  | 'minimalist'
+  | 'custom';
+
+export type BalconyFloorMaterial =
+  | 'ceramic_tiles'
+  | 'marble'
+  | 'granite'
+  | 'wooden_decking'
+  | 'concrete'
+  | 'outdoor_stone'
+  | 'custom';
+
+export interface BalconyRailingConfig {
+  style: BalconyRailingStyle;
+  heightM: number;
+  thicknessM: number;
+  material: string;
+  color: string;
+  glassOpacity: number;
+  barSpacingM: number;
+  barCount: number;
+  handrailStyle: 'round' | 'square' | 'flat';
+  postStyle: 'square' | 'round' | 'minimal';
+  edges: {
+    front: boolean;
+    left: boolean;
+    right: boolean;
+    back: boolean;
+  };
+}
+
+export interface Balcony {
+  id: string;
+  name: string;
+  shape: BalconyShape;
+  position: Point2D;
+  rotationDeg: number;
+  widthM: number;
+  depthM: number;
+  floorThicknessM: number;
+  wallOffsetM: number;
+  vertices?: Point2D[];
+  railing: BalconyRailingConfig;
+  floor: {
+    material: BalconyFloorMaterial;
+    color: string;
+    finish: 'matte' | 'glossy' | 'textured';
+  };
+  hasPergola?: boolean;
+  hasPrivacyScreen?: boolean;
+  privacySide?: 'left' | 'right';
+  hidden?: boolean;
+  locked?: boolean;
+}
+
 export interface FloorPlan {
   id: string;
   index: number;
@@ -255,6 +327,7 @@ export interface FloorPlan {
   openings: Opening[];
   stairs: Stair[];
   furniture: FurnitureItem[];
+  balconies?: Balcony[];
   roof: RoofConfig;
 }
 

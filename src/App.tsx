@@ -64,14 +64,17 @@ export function App() {
     deleteRoom,
     deleteOpening,
     deleteStair,
+    deleteBalcony,
     deleteFurniture,
     duplicateWall,
     duplicateOpening,
     duplicateStair,
+    duplicateBalcony,
     duplicateFurniture,
     updateWall,
     updateOpening,
     updateRoomVertices,
+    updateBalcony,
     updateFurniture,
     copyToClipboard,
     pasteFromClipboard,
@@ -94,6 +97,7 @@ export function App() {
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [selectedOpeningId, setSelectedOpeningId] = useState<string | null>(null);
   const [selectedStairId, setSelectedStairId] = useState<string | null>(null);
+  const [selectedBalconyId, setSelectedBalconyId] = useState<string | null>(null);
   const [selectedWallEndpoint, setSelectedWallEndpoint] = useState<'start' | 'end' | null>(null);
   const [selectedRoomVertexIdx, setSelectedRoomVertexIdx] = useState<number | null>(null);
   const [roomPreviewVertices, setRoomPreviewVertices] = useState<Point2D[] | null>(null);
@@ -186,6 +190,7 @@ export function App() {
           selectedFurnitureId ||
           selectedOpeningId ||
           selectedStairId ||
+          selectedBalconyId ||
           selectedWallId ||
           selectedRoomId;
         if (!hasSelection) return;
@@ -217,6 +222,19 @@ export function App() {
             const nx = st.position.x + dx;
             const ny = st.position.y + dz;
             updateStair(st.id, { position: { x: nx, y: ny } }, recordHistory);
+            showToast(
+              `Nudged ${formatLength(stepM, project.units.length)} → (${formatLength(
+                nx,
+                project.units.length
+              )}, ${formatLength(ny, project.units.length)})`
+            );
+          }
+        } else if (selectedBalconyId) {
+          const bal = (activeFloor.balconies ?? []).find((b) => b.id === selectedBalconyId);
+          if (bal && !bal.locked) {
+            const nx = bal.position.x + dx;
+            const ny = bal.position.y + dz;
+            updateBalcony(bal.id, { position: { x: nx, y: ny } }, recordHistory);
             showToast(
               `Nudged ${formatLength(stepM, project.units.length)} → (${formatLength(
                 nx,
@@ -310,6 +328,7 @@ export function App() {
         setSelectedRoomId(null);
         setSelectedOpeningId(null);
         setSelectedStairId(null);
+        setSelectedBalconyId(null);
         setSelectedFurnitureId(null);
         setSelectedWallEndpoint(null);
         setSelectedRoomVertexIdx(null);
@@ -328,6 +347,10 @@ export function App() {
           deleteStair(selectedStairId);
           setSelectedStairId(null);
           showToast('Deleted stairs');
+        } else if (selectedBalconyId) {
+          deleteBalcony(selectedBalconyId);
+          setSelectedBalconyId(null);
+          showToast('Deleted balcony');
         } else if (selectedWallId) {
           deleteWall(selectedWallId);
           setSelectedWallId(null);
@@ -369,6 +392,9 @@ export function App() {
         } else if (selectedStairId) {
           const nid = duplicateStair(selectedStairId);
           if (nid) setSelectedStairId(nid);
+        } else if (selectedBalconyId) {
+          const nid = duplicateBalcony(selectedBalconyId);
+          if (nid) setSelectedBalconyId(nid);
         } else if (selectedWallId) {
           const nid = duplicateWall(selectedWallId);
           if (nid) setSelectedWallId(nid);
@@ -390,6 +416,13 @@ export function App() {
           if (st) {
             updateStair(st.id, { rotationDeg: (st.rotationDeg + 90) % 360 }, true);
           }
+        } else if (selectedBalconyId) {
+          const bal = (project.floors[project.activeFloorIndex]?.balconies ?? []).find(
+            (x) => x.id === selectedBalconyId
+          );
+          if (bal && !bal.locked) {
+            updateBalcony(bal.id, { rotationDeg: (bal.rotationDeg + 90) % 360 }, true);
+          }
         }
       }
     };
@@ -401,6 +434,7 @@ export function App() {
     selectedFurnitureId,
     selectedOpeningId,
     selectedStairId,
+    selectedBalconyId,
     selectedWallId,
     selectedRoomId,
     project.floors,
@@ -463,7 +497,12 @@ export function App() {
 
   const is3DStep = activeStep === 'view3d' || activeStep === 'furnish' || activeStep === 'interior';
   const activeSelectedId =
-    selectedFurnitureId ?? selectedOpeningId ?? selectedStairId ?? selectedWallId ?? selectedRoomId;
+    selectedFurnitureId ??
+    selectedOpeningId ??
+    selectedStairId ??
+    selectedBalconyId ??
+    selectedWallId ??
+    selectedRoomId;
 
   const handleSelectFromExplorer = (floorIndex: number, kind: ExplorerKind, id: string) => {
     setActiveFloor(floorIndex);
@@ -473,6 +512,7 @@ export function App() {
       kind === 'door' || kind === 'window' || kind === 'opening' ? id : null
     );
     setSelectedStairId(kind === 'stair' ? id : null);
+    setSelectedBalconyId(kind === 'balcony' ? id : null);
     setSelectedFurnitureId(kind === 'furniture' ? id : null);
     setRightOpen(true);
 
@@ -496,6 +536,7 @@ export function App() {
           setSelectedRoomId(null);
           setSelectedOpeningId(null);
           setSelectedStairId(null);
+          setSelectedBalconyId(null);
           setSelectedFurnitureId(null);
           showToast('Loaded 2-Floor Sample Villa');
         }}
@@ -552,6 +593,7 @@ export function App() {
                 selectedStairId={selectedStairId}
                 setSelectedStairId={setSelectedStairId}
                 onOpenStairCatalogue={() => setStairModalOpen(true)}
+                onSelectBalcony={setSelectedBalconyId}
                 onRoomPreview={setRoomPreviewVertices}
               />
             )}
@@ -620,6 +662,8 @@ export function App() {
                   setSelectedStairId={setSelectedStairId}
                   selectedFurnitureId={selectedFurnitureId}
                   setSelectedFurnitureId={setSelectedFurnitureId}
+                  selectedBalconyId={selectedBalconyId}
+                  setSelectedBalconyId={setSelectedBalconyId}
                   selectedWallEndpoint={selectedWallEndpoint}
                   setSelectedWallEndpoint={setSelectedWallEndpoint}
                   selectedRoomVertexIdx={selectedRoomVertexIdx}
@@ -647,6 +691,11 @@ export function App() {
                   onExitWalk={exitToOutside}
                   selectedFurnitureId={selectedFurnitureId}
                   onSelectFurniture={setSelectedFurnitureId}
+                  selectedBalconyId={selectedBalconyId}
+                  onSelectBalcony={(id) => {
+                    setSelectedBalconyId(id);
+                    if (id) setRightOpen(true);
+                  }}
                   onOpenContextMenu={setContextMenuTarget}
                 />
               </Suspense>
@@ -689,6 +738,8 @@ export function App() {
                 setSelectedOpeningId={setSelectedOpeningId}
                 selectedStairId={selectedStairId}
                 setSelectedStairId={setSelectedStairId}
+                selectedBalconyId={selectedBalconyId}
+                setSelectedBalconyId={setSelectedBalconyId}
                 onOpenStairCatalogue={() => setStairModalOpen(true)}
                 onRoomPreview={setRoomPreviewVertices}
               />
@@ -776,6 +827,7 @@ export function App() {
             kind === 'door' || kind === 'window' || kind === 'opening' ? id : null
           );
           setSelectedStairId(kind === 'stair' ? id : null);
+          setSelectedBalconyId(kind === 'balcony' ? id : null);
           setSelectedFurnitureId(kind === 'furniture' ? id : null);
         }}
         onOpenStairCatalogue={() => setStairModalOpen(true)}
