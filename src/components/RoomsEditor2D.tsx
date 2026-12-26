@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Arc, Circle, Group, Label, Layer, Line, Rect, Stage, Tag, Text } from 'react-konva';
 import type Konva from 'konva';
-import { Maximize, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlertTriangle, Maximize, Ruler, ZoomIn, ZoomOut } from 'lucide-react';
 import { useHouseStore } from '../store/useHouseStore';
 import type { Point2D } from '../types/house';
 import { distance2D, getBoundingBox, getBuildableRect, getPlotVertices, polygonAreaSqM } from '../utils/geometry';
 import { formatArea, formatLength, parseLengthInput } from '../utils/units';
+import { detectOverlappingWalls } from '../utils/wallOverlap';
 import { simplifyFreehandToWalls, snapPoint, type SnapResult } from '../utils/wallGeometry';
 import type { ContextTarget } from './ContextMenu';
 import type { DrawTool } from './RoomsSidebar';
@@ -84,6 +85,16 @@ export function RoomsEditor2D({
 
   // Exact length quick-entry when drawing a wall
   const [exactLenText, setExactLenText] = useState('');
+  const [showMeasurements, setShowMeasurements] = useState(true);
+  const [hoveredWallId, setHoveredWallId] = useState<string | null>(null);
+  const [hoverPx, setHoverPx] = useState<{ x: number; y: number } | null>(null);
+  const [overlapInspectIdx, setOverlapInspectIdx] = useState(0);
+
+  const overlapResult = useMemo(() => detectOverlappingWalls(floor.walls), [floor.walls]);
+  const overlappingList = useMemo(
+    () => Array.from(overlapResult.overlappingWallIds),
+    [overlapResult.overlappingWallIds]
+  );
 
   const plotVertices = getPlotVertices(plot);
   const buildable = getBuildableRect(plot);
@@ -270,6 +281,7 @@ export function RoomsEditor2D({
 
     const pos = stage.getPointerPosition();
     if (!pos) return;
+    setHoverPx(pos);
     const raw = stageToMeters(pos.x, pos.y);
 
     if (tool === 'freehand' && freehandPts.length > 0) {
@@ -389,7 +401,42 @@ export function RoomsEditor2D({
         >
           <Maximize size={16} />
         </button>
+        <button
+          type="button"
+          className={`toolbar-btn ${showMeasurements ? 'btn-active-outline' : ''}`}
+          onClick={() => setShowMeasurements((v) => !v)}
+          title={showMeasurements ? 'Hide measurement labels' : 'Show measurement labels'}
+          aria-label="Toggle measurement labels"
+        >
+          <Ruler size={16} />
+        </button>
       </div>
+
+      {/* Overlapping Walls Warning & Inspector Pill */}
+      {overlappingList.length > 0 && !(tool === 'wall' && drawStart) && (
+        <div className="exact-length-bar" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
+          <AlertTriangle size={15} />
+          <span>
+            <strong>{overlappingList.length}</strong> overlapping wall(s)
+          </span>
+          <button
+            type="button"
+            className="chip-btn active"
+            onClick={() => {
+              const idx = overlapInspectIdx % overlappingList.length;
+              const targetId = overlappingList[idx];
+              setSelectedRoomId(null);
+              setSelectedOpeningId(null);
+              setSelectedStairId(null);
+              setSelectedFurnitureId?.(null);
+              setSelectedWallId(targetId);
+              setOverlapInspectIdx(idx + 1);
+            }}
+          >
+            Inspect Next
+          </button>
+        </div>
+      )}
 
       {/* Exact Length Input Bar when drawing a Wall */}
       {tool === 'wall' && drawStart && (
@@ -690,21 +737,28 @@ export function RoomsEditor2D({
             const s = toPx(wall.start);
             const e = toPx(wall.end);
             const isSel = wall.id === selectedWallId;
+            const isHov = wall.id === hoveredWallId;
+            const overlapColor = overlapResult.colorByWallId.get(wall.id);
             const len = distance2D(wall.start, wall.end);
             const midX = (s.x + e.x) / 2;
             const midY = (s.y + e.y) / 2;
             const dx = len > 0.01 ? (wall.end.x - wall.start.x) / len : 1;
             const dy = len > 0.01 ? (wall.end.y - wall.start.y) / len : 0;
             const wallOpenings = floor.openings.filter((o) => o.wallId === wall.id);
+            const strokeColor =
+              overlapColor ??
+              (isSel ? '#2563eb' : isHov ? '#0ea5e9' : wall.isOuter ? '#1e293b' : '#475569');
 
             return (
               <Group key={wall.id}>
                 <Line
                   points={[s.x, s.y, e.x, e.y]}
-                  stroke={isSel ? '#2563eb' : wall.isOuter ? '#1e293b' : '#475569'}
-                  strokeWidth={Math.max(4, wall.thicknessM * ppm)}
+                  stroke={strokeColor}
+                  strokeWidth={Math.max(4, wall.thicknessM * ppm) + (isSel || isHov ? 2 : 0)}
                   lineCap="round"
                   hitStrokeWidth={18}
+                  onMouseEnter={() => setHoveredWallId(wall.id)}
+                  onMouseLeave={() => setHoveredWallId((curr) => (curr === wall.id ? null : curr))}
                   onClick={(ev) => {
                     if (tool === 'select') {
                       ev.cancelBubble = true;
@@ -799,18 +853,66 @@ export function RoomsEditor2D({
                     </Group>
                   );
                 })}
-                <Label x={midX} y={midY - 10} listening={false}>
-                  <Tag fill="rgba(255,255,255,0.88)" cornerRadius={4} stroke="#cbd5e1" strokeWidth={1} />
-                  <Text
-                    text={formatLength(len, units.length)}
-                    fontSize={11}
-                    padding={3}
-                    fill="#0f172a"
-                  />
-                </Label>
+                {showMeasurements && (
+                  <Label x={midX} y={midY - 10} listening={false}>
+                    <Tag fill="rgba(15, 23, 42, 0.88)" cornerRadius={4} stroke="#334155" strokeWidth={1} />
+                    <Text
+                      text={formatLength(len, units.length)}
+                      fontSize={11}
+                      padding={3}
+                      fill="#f8fafc"
+                    />
+                  </Label>
+                )}
               </Group>
             );
           })}
+
+          {/* Highlight Exact Overlapping Wall Sub-Segments */}
+          {overlapResult.overlapSegments.map((seg, idx) => (
+            <Line
+              key={`ov-${idx}`}
+              points={[
+                seg.start.x * ppm + pan.x,
+                seg.start.y * ppm + pan.y,
+                seg.end.x * ppm + pan.x,
+                seg.end.y * ppm + pan.y,
+              ]}
+              stroke="#ffffff"
+              strokeWidth={3}
+              dash={[6, 4]}
+              listening={false}
+            />
+          ))}
+
+          {/* Live Cursor Measurement Tooltip when hovering over an existing wall */}
+          {showMeasurements &&
+            hoveredWallId &&
+            hoverPx &&
+            !drawStart &&
+            (() => {
+              const hw = floor.walls.find((w) => w.id === hoveredWallId);
+              if (!hw) return null;
+              const hLen = distance2D(hw.start, hw.end);
+              const angleDeg = Math.round(
+                ((Math.atan2(hw.end.y - hw.start.y, hw.end.x - hw.start.x) * 180) / Math.PI + 360) %
+                  180
+              );
+              const isDiag = angleDeg !== 0 && angleDeg !== 90;
+              return (
+                <Label x={hoverPx.x + 14} y={hoverPx.y - 26} listening={false}>
+                  <Tag fill="#0f172a" cornerRadius={5} stroke="#38bdf8" strokeWidth={1} />
+                  <Text
+                    text={`${hw.name || 'Wall'}: ${formatLength(hLen, units.length)}${
+                      isDiag ? ` (${angleDeg}°)` : ''
+                    }`}
+                    fontSize={12}
+                    padding={5}
+                    fill="#ffffff"
+                  />
+                </Label>
+              );
+            })()}
 
           {/* Draggable Endpoint Handles for Selected Wall */}
           {tool === 'select' && selectedWall && !selectedWall.locked && (
