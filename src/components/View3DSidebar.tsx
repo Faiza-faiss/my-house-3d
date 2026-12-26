@@ -28,6 +28,8 @@ export interface View3DOptions {
   showFurniture: boolean;
   cameraPreset: CameraPreset;
   walkMode: boolean;
+  performanceMode?: 'balanced' | 'high_fps';
+  showPerfHud?: boolean;
 }
 
 interface View3DSidebarProps {

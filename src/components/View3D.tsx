@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   Footprints,
+  Gauge,
   Home,
   LogOut,
   Maximize2,
@@ -17,6 +18,7 @@ import {
   RotateCcw,
   Sun,
   Tag,
+  Zap,
 } from 'lucide-react';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
@@ -59,6 +61,7 @@ function createPolygonGeometry(vertices: Point2D[], depth: number): THREE.Extrud
 const _wallPos = new THREE.Vector3();
 const _camToCenter = new THREE.Vector3();
 const _wallToCenter = new THREE.Vector3();
+const EMPTY_OPENINGS: Opening[] = [];
 
 /** Wall with real cutouts for doors, windows, and openings, plus smooth cutaway lowering when near camera. */
 const WallWithOpenings3D = memo(function WallWithOpenings3D({
@@ -268,6 +271,27 @@ const Floor3D = memo(function Floor3D({
     };
   }, [slabGeos]);
 
+  const openingsByWall = useMemo(() => {
+    const map = new Map<string, Opening[]>();
+    for (const op of floor.openings) {
+      if (op.hidden) continue;
+      const list = map.get(op.wallId);
+      if (list) list.push(op);
+      else map.set(op.wallId, [op]);
+    }
+    return map;
+  }, [floor.openings]);
+
+  const warningIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of floor.furniture) {
+      if (checkFurnitureWarnings(item, floor).messages.length > 0) {
+        set.add(item.id);
+      }
+    }
+    return set;
+  }, [floor]);
+
   return (
     <group>
       {slabGeos.map((s) => {
@@ -340,7 +364,7 @@ const Floor3D = memo(function Floor3D({
           <WallWithOpenings3D
             key={w.id}
             wall={w}
-            openings={floor.openings.filter((o) => o.wallId === w.id && !o.hidden)}
+            openings={openingsByWall.get(w.id) ?? EMPTY_OPENINGS}
             baseY={baseY}
             heightM={floor.heightM}
             plotCenter={plotCenter}
@@ -355,25 +379,22 @@ const Floor3D = memo(function Floor3D({
         ))}
 
       {showFurniture &&
-        floor.furniture.map((item) => {
-          const warn = checkFurnitureWarnings(item, floor);
-          return (
-            <FurnitureModel3D
-              key={item.id}
-              item={item}
-              baseY={baseY}
-              selected={item.id === selectedFurnitureId}
-              hasWarning={warn.messages.length > 0}
-              onSelect={(id) => onSelectFurniture?.(id)}
-              onStartDrag={onStartDragFurniture}
-              onStartRotate={onStartRotateFurniture}
-              onContextMenu={(id, cx, cy) => {
-                onSelectFurniture?.(id);
-                onOpenContextMenu?.({ kind: 'furniture', id, x: cx, y: cy });
-              }}
-            />
-          );
-        })}
+        floor.furniture.map((item) => (
+          <FurnitureModel3D
+            key={item.id}
+            item={item}
+            baseY={baseY}
+            selected={item.id === selectedFurnitureId}
+            hasWarning={warningIds.has(item.id)}
+            onSelect={(id) => onSelectFurniture?.(id)}
+            onStartDrag={onStartDragFurniture}
+            onStartRotate={onStartRotateFurniture}
+            onContextMenu={(id, cx, cy) => {
+              onSelectFurniture?.(id);
+              onOpenContextMenu?.({ kind: 'furniture', id, x: cx, y: cy });
+            }}
+          />
+        ))}
     </group>
   );
 });
@@ -593,6 +614,7 @@ function FirstPersonController({
   const yaw = useRef(0);
   const pitch = useRef(-0.05);
   const initializedFloor = useRef<string | null>(null);
+  const prevOnStair = useRef(false);
 
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
@@ -667,7 +689,11 @@ function FirstPersonController({
     }
 
     camera.position.y = baseY + 1.65;
-    onStairStatus(isInsideStair({ x: camera.position.x, y: camera.position.z }, floor.stairs) !== null);
+    const nowOnStair = isInsideStair({ x: camera.position.x, y: camera.position.z }, floor.stairs) !== null;
+    if (nowOnStair !== prevOnStair.current) {
+      prevOnStair.current = nowOnStair;
+      onStairStatus(nowOnStair);
+    }
   });
 
   return null;
@@ -691,6 +717,29 @@ export function View3D({
 
   const [focusTarget, setFocusTarget] = useState<{ pos: THREE.Vector3; look: THREE.Vector3 } | null>(null);
   const [onStair, setOnStair] = useState(false);
+  const [perfStats, setPerfStats] = useState<{ fps: number; frameMs: number }>({ fps: 0, frameMs: 0 });
+  const isHighFps = options.performanceMode === 'high_fps';
+
+  useEffect(() => {
+    if (!options.showPerfHud) return;
+    let rafId = 0;
+    let frames = 0;
+    let lastSample = performance.now();
+    const tick = (now: number) => {
+      frames += 1;
+      const elapsed = now - lastSample;
+      if (elapsed >= 500) {
+        const fps = Math.round((frames * 1000) / elapsed);
+        const frameMs = Number((elapsed / frames).toFixed(2));
+        setPerfStats({ fps, frameMs });
+        frames = 0;
+        lastSample = now;
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [options.showPerfHud]);
   const [dragState, setDragState] = useState<{
     mode: 'move' | 'rotate';
     id: string;
@@ -913,9 +962,30 @@ export function View3D({
         </>
       )}
 
+      {options.showPerfHud && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 12,
+            right: 12,
+            zIndex: 22,
+            background: 'rgba(15, 23, 42, 0.85)',
+            color: perfStats.fps >= 90 ? '#4ade80' : perfStats.fps >= 50 ? '#facc15' : '#f87171',
+            padding: '5px 10px',
+            borderRadius: 8,
+            fontSize: 12,
+            fontWeight: 700,
+            fontFamily: 'monospace',
+          }}
+        >
+          {perfStats.fps} FPS • {perfStats.frameMs} ms {isHighFps ? '(Fast)' : '(Quality)'}
+        </div>
+      )}
+
       <Canvas
-        shadows
-        gl={{ preserveDrawingBuffer: true }}
+        shadows={!isHighFps}
+        dpr={isHighFps ? [1, 1] : [1, 1.5]}
+        gl={{ preserveDrawingBuffer: true, powerPreference: 'high-performance' }}
         camera={{
           position: [plotCenter.x + 14, 12, plotCenter.z + 16],
           fov: 50,
@@ -1154,6 +1224,30 @@ export function View3D({
               <RotateCcw size={13} />
             </button>
           )}
+
+          <button
+            type="button"
+            className={`float-btn ${isHighFps ? 'active' : ''}`}
+            onClick={() =>
+              setOptions((o) => ({
+                ...o,
+                performanceMode: isHighFps ? 'balanced' : 'high_fps',
+              }))
+            }
+            title="Toggle High-FPS Performance Mode vs Balanced Quality"
+          >
+            <Zap size={13} />
+            <span>{isHighFps ? 'Fast' : 'HQ'}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`float-btn ${options.showPerfHud ? 'active' : ''}`}
+            onClick={() => setOptions((o) => ({ ...o, showPerfHud: !o.showPerfHud }))}
+            title="Toggle Live FPS & Frame Time Monitor"
+          >
+            <Gauge size={13} />
+          </button>
 
           <button
             type="button"

@@ -430,13 +430,21 @@ export function RoomsEditor2D({
         onWheel={handleWheel}
         style={{ cursor: tool === 'select' ? (isPanning ? 'grabbing' : 'default') : 'crosshair' }}
       >
-        {/* Background Grid + Plot */}
-        <Layer>
+        {/* Background Grid (non-interactive layer for fast hit-testing) */}
+        <Layer listening={false}>
           {gridLines.map((pts, i) => (
-            <Line key={`g-${i}`} points={pts} stroke="rgba(148, 163, 184, 0.22)" strokeWidth={1} />
+            <Line
+              key={`g-${i}`}
+              points={pts}
+              stroke="rgba(148, 163, 184, 0.22)"
+              strokeWidth={1}
+              perfectDrawEnabled={false}
+            />
           ))}
+        </Layer>
 
-          {/* Plot Boundary */}
+        {/* Plot Boundary & Setbacks */}
+        <Layer listening={false}>
           <Line
             points={plotPxPts}
             closed
@@ -791,7 +799,7 @@ export function RoomsEditor2D({
                     </Group>
                   );
                 })}
-                <Label x={midX} y={midY - 10}>
+                <Label x={midX} y={midY - 10} listening={false}>
                   <Tag fill="rgba(255,255,255,0.88)" cornerRadius={4} stroke="#cbd5e1" strokeWidth={1} />
                   <Text
                     text={formatLength(len, units.length)}

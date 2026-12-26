@@ -3,6 +3,23 @@ import type { HouseProject } from '../types/house';
 const DB_NAME = 'my-house-3d-db';
 const DB_VERSION = 1;
 const STORE_PROJECTS = 'projects';
+const LAST_PROJECT_KEY = 'my_house_3d_last_project_id';
+
+export function getLastActiveProjectId(): string | null {
+  try {
+    return localStorage.getItem(LAST_PROJECT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setLastActiveProjectId(id: string): void {
+  try {
+    localStorage.setItem(LAST_PROJECT_KEY, id);
+  } catch {
+    // Ignore
+  }
+}
 
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -50,6 +67,20 @@ export async function listProjectsFromDB(): Promise<HouseProject[]> {
     });
   } catch {
     return [];
+  }
+}
+
+export async function loadProjectFromDB(id: string): Promise<HouseProject | null> {
+  try {
+    const db = await openDB();
+    return await new Promise<HouseProject | null>((resolve, reject) => {
+      const tx = db.transaction(STORE_PROJECTS, 'readonly');
+      const req = tx.objectStore(STORE_PROJECTS).get(id);
+      req.onsuccess = () => resolve((req.result as HouseProject | undefined) ?? null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return null;
   }
 }
 

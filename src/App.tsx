@@ -20,7 +20,12 @@ import { WorkflowBar } from './components/studio/WorkflowBar';
 import { useHouseStore } from './store/useHouseStore';
 import { distance2D, getBoundingBox } from './utils/geometry';
 import { clampOpeningOffset, getNudgeStepMeters } from './utils/nudge';
-import { saveProjectToDB } from './utils/storage';
+import {
+  getLastActiveProjectId,
+  loadProjectFromDB,
+  saveProjectToDB,
+  setLastActiveProjectId,
+} from './utils/storage';
 import { formatLength } from './utils/units';
 import './App.css';
 import './styles/studio.css';
@@ -48,6 +53,7 @@ export function App() {
     setActiveStep,
     theme,
     loadSampleHouse,
+    loadProject,
     setActiveFloor,
     undo,
     redo,
@@ -102,6 +108,8 @@ export function App() {
     showFurniture: true,
     cameraPreset: 'perspective',
     walkMode: false,
+    performanceMode: 'balanced',
+    showPerfHud: false,
   });
   const [resetCamSignal, setResetCamSignal] = useState(0);
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null);
@@ -130,10 +138,29 @@ export function App() {
     };
   }, []);
 
+  const hydratedRef = useRef(false);
+
+  // Restore last active project from IndexedDB on startup
+  useEffect(() => {
+    const lastId = getLastActiveProjectId();
+    if (!lastId) {
+      hydratedRef.current = true;
+      return;
+    }
+    void loadProjectFromDB(lastId).then((saved) => {
+      if (saved && saved.plot && Array.isArray(saved.floors)) {
+        loadProject(saved);
+      }
+      hydratedRef.current = true;
+    });
+  }, [loadProject]);
+
   // Autosave to IndexedDB
   useEffect(() => {
+    if (!hydratedRef.current) return;
     const timer = setTimeout(() => {
       setSaveStatus('saving');
+      setLastActiveProjectId(project.id);
       void saveProjectToDB(project).then(() => setSaveStatus('saved'));
     }, 500);
     return () => clearTimeout(timer);
