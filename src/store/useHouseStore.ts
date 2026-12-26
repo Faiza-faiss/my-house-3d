@@ -1,0 +1,1141 @@
+import { create } from 'zustand';
+import type {
+  AppStep,
+  AreaUnit,
+  CardinalSide,
+  CompoundWallConfig,
+  FloorPlan,
+  FurnitureCatalogItem,
+  FurnitureItem,
+  FurnitureStyle,
+  HouseProject,
+  LengthUnit,
+  Opening,
+  PlotConfig,
+  Point2D,
+  RoofConfig,
+  Room,
+  Setbacks,
+  Stair,
+  ThemeMode,
+  Wall,
+} from '../types/house';
+import { distance2D, getBoundingBox } from '../utils/geometry';
+import { snapFurnitureToNearestWall } from '../utils/furnitureCollision';
+import { createTwoFloorSampleHouse } from '../utils/sampleHouse';
+import { generateSmartRoomFurniture, type FurnishTier, type SmartRoomType } from '../utils/smartFurnish';
+import { mergeWallIntoList } from '../utils/wallGeometry';
+
+let idCounter = 1;
+export function nextId(prefix: string): string {
+  idCounter += 1;
+  return `${prefix}-${Date.now().toString(36)}-${idCounter}`;
+}
+
+function cloneFloors(floors: FloorPlan[]): FloorPlan[] {
+  return JSON.parse(JSON.stringify(floors)) as FloorPlan[];
+}
+
+function createDefaultFloor(index: number, heightM: number): FloorPlan {
+  return {
+    id: `floor-${index + 1}`,
+    index,
+    name: index === 0 ? 'Ground Floor' : `Floor ${index}`,
+    heightM,
+    walls: [],
+    rooms: [],
+    openings: [],
+    stairs: [],
+    furniture: [],
+    roof: {
+      type: 'flat_terrace',
+      parapetHeightM: 0.9,
+      overhangM: 0.3,
+    },
+  };
+}
+
+export function createDefaultProject(): HouseProject {
+  const now = Date.now();
+  const widthM = 9.144; // 30 ft
+  const lengthM = 12.192; // 40 ft
+  const defaultFloorHeightM = 3.048; // 10 ft
+
+  return {
+    id: `proj-${now}`,
+    name: 'My Dream House',
+    createdAt: now,
+    updatedAt: now,
+    units: {
+      length: 'ft_in',
+      area: 'sqft',
+    },
+    plot: {
+      mode: 'rect',
+      widthM,
+      lengthM,
+      vertices: [
+        { x: 0, y: 0 },
+        { x: widthM, y: 0 },
+        { x: widthM, y: lengthM },
+        { x: 0, y: lengthM },
+      ],
+      roadSide: 'S',
+      northAngleDeg: 0,
+      setbacksM: {
+        north: 1.524, // 5 ft
+        south: 2.4384, // 8 ft
+        east: 0.9144, // 3 ft
+        west: 0.9144, // 3 ft
+      },
+      compoundWall: {
+        enabled: true,
+        heightM: 1.5,
+        thicknessM: 0.2,
+        gateWidthM: 3.0,
+        gateOffsetM: 3.0,
+      },
+      defaultFloorsCount: 1,
+      defaultFloorHeightM,
+      outerWallThicknessM: 0.2286, // 9 in
+      innerWallThicknessM: 0.1143, // 4.5 in
+    },
+    floors: [createDefaultFloor(0, defaultFloorHeightM)],
+    activeFloorIndex: 0,
+  };
+}
+
+interface HouseStoreState {
+  project: HouseProject;
+  activeStep: AppStep;
+  theme: ThemeMode;
+  showTips: boolean;
+  undoStack: FloorPlan[][];
+  redoStack: FloorPlan[][];
+
+  setActiveStep: (step: AppStep) => void;
+  setTheme: (theme: ThemeMode) => void;
+  toggleTheme: () => void;
+  toggleTips: () => void;
+
+  setLengthUnit: (unit: LengthUnit) => void;
+  setAreaUnit: (unit: AreaUnit) => void;
+  setProjectName: (name: string) => void;
+
+  updatePlot: (partial: Partial<PlotConfig>) => void;
+  setPlotDimensions: (widthM: number, lengthM: number) => void;
+  setPlotMode: (mode: 'rect' | 'polygon') => void;
+  setPlotVertices: (vertices: Point2D[]) => void;
+  setRoadSide: (side: CardinalSide) => void;
+  setNorthAngle: (deg: number) => void;
+  setSetback: (side: keyof Setbacks, meters: number) => void;
+  setFloorsCount: (count: number) => void;
+  setDefaultFloorHeight: (meters: number) => void;
+  setWallThickness: (kind: 'outer' | 'inner', meters: number) => void;
+
+  // Stage (b): 2D Rooms & Walls
+  setActiveFloor: (index: number) => void;
+  pushHistory: () => void;
+  undo: () => void;
+  redo: () => void;
+  addWall: (start: Point2D, end: Point2D, isOuter?: boolean) => void;
+  addRoomWithWalls: (vertices: Point2D[], name?: string, isOuter?: boolean) => string;
+  updateWall: (wallId: string, patch: Partial<Wall>, recordHistory?: boolean) => void;
+  deleteWall: (wallId: string) => void;
+  renameRoom: (roomId: string, name: string) => void;
+  deleteRoom: (roomId: string) => void;
+  copyFloorAbove: () => void;
+
+  // Stage (c): 3D Structure
+  setCompoundWall: (patch: Partial<CompoundWallConfig>) => void;
+  setFloorRoof: (floorIndex: number, patch: Partial<RoofConfig>) => void;
+  loadSampleHouse: () => void;
+
+  // Stage (d): Doors, Windows, Openings & Stairs
+  addOpening: (wallId: string, type: Opening['type'], offsetM: number) => string | null;
+  updateOpening: (openingId: string, patch: Partial<Opening>, recordHistory?: boolean) => void;
+  deleteOpening: (openingId: string) => void;
+  addStair: (
+    position: Point2D,
+    type?: Stair['type'],
+    extra?: Partial<Omit<Stair, 'id' | 'position' | 'type'>>
+  ) => string;
+  updateStair: (stairId: string, patch: Partial<Stair>, recordHistory?: boolean) => void;
+  deleteStair: (stairId: string) => void;
+
+  // Stage (e) Phase 1: Furniture Catalogue & Placement
+  favoriteCatalogIds: string[];
+  recentCatalogIds: string[];
+  toggleFavorite: (catalogId: string) => void;
+  addFurniture: (
+    item: FurnitureCatalogItem,
+    position?: { x: number; z: number },
+    style?: FurnitureStyle
+  ) => string;
+  updateFurniture: (id: string, patch: Partial<FurnitureItem>, recordHistory?: boolean) => void;
+  deleteFurniture: (id: string) => void;
+  duplicateFurniture: (id: string) => string | null;
+  snapFurnitureToWall: (id: string) => void;
+  groupFurnitureIds: (ids: string[]) => void;
+  ungroupFurniture: (groupId: string) => void;
+  applySmartFurnishing: (
+    roomId: string,
+    roomType: SmartRoomType,
+    tier: FurnishTier,
+    style: FurnitureStyle
+  ) => number;
+  updateRoomMaterials: (
+    roomId: string,
+    patch: Partial<Pick<Room, 'floorColor' | 'floorMaterialId' | 'ceilingColor'>>
+  ) => void;
+  updateWallPaint: (wallId: string, paintColor: string) => void;
+  loadProject: (project: HouseProject) => void;
+  createNewProject: () => void;
+}
+
+export const useHouseStore = create<HouseStoreState>((set) => ({
+  project: createDefaultProject(),
+  activeStep: 'plot',
+  theme: 'light',
+  showTips: true,
+  undoStack: [],
+  redoStack: [],
+  favoriteCatalogIds: [],
+  recentCatalogIds: [],
+
+  setActiveStep: (activeStep) => set({ activeStep }),
+  setTheme: (theme) => set({ theme }),
+  toggleTheme: () => set((s) => ({ theme: s.theme === 'light' ? 'dark' : 'light' })),
+  toggleTips: () => set((s) => ({ showTips: !s.showTips })),
+
+  setLengthUnit: (length) =>
+    set((s) => ({
+      project: {
+        ...s.project,
+        units: { ...s.project.units, length },
+        updatedAt: Date.now(),
+      },
+    })),
+
+  setAreaUnit: (area) =>
+    set((s) => ({
+      project: {
+        ...s.project,
+        units: { ...s.project.units, area },
+        updatedAt: Date.now(),
+      },
+    })),
+
+  setProjectName: (name) =>
+    set((s) => ({
+      project: { ...s.project, name, updatedAt: Date.now() },
+    })),
+
+  updatePlot: (partial) =>
+    set((s) => ({
+      project: {
+        ...s.project,
+        plot: { ...s.project.plot, ...partial },
+        updatedAt: Date.now(),
+      },
+    })),
+
+  setPlotDimensions: (widthM, lengthM) =>
+    set((s) => {
+      const w = Math.max(1, widthM);
+      const l = Math.max(1, lengthM);
+      return {
+        project: {
+          ...s.project,
+          plot: {
+            ...s.project.plot,
+            mode: 'rect',
+            widthM: w,
+            lengthM: l,
+            vertices: [
+              { x: 0, y: 0 },
+              { x: w, y: 0 },
+              { x: w, y: l },
+              { x: 0, y: l },
+            ],
+          },
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  setPlotMode: (mode) =>
+    set((s) => {
+      const { widthM, lengthM, vertices } = s.project.plot;
+      const nextVerts =
+        mode === 'polygon' && vertices.length < 3
+          ? [
+              { x: 0, y: 0 },
+              { x: widthM, y: 0 },
+              { x: widthM, y: lengthM },
+              { x: 0, y: lengthM },
+            ]
+          : vertices;
+      return {
+        project: {
+          ...s.project,
+          plot: { ...s.project.plot, mode, vertices: nextVerts },
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  setPlotVertices: (vertices) =>
+    set((s) => ({
+      project: {
+        ...s.project,
+        plot: { ...s.project.plot, mode: 'polygon', vertices },
+        updatedAt: Date.now(),
+      },
+    })),
+
+  setRoadSide: (roadSide) =>
+    set((s) => ({
+      project: {
+        ...s.project,
+        plot: { ...s.project.plot, roadSide },
+        updatedAt: Date.now(),
+      },
+    })),
+
+  setNorthAngle: (deg) =>
+    set((s) => ({
+      project: {
+        ...s.project,
+        plot: { ...s.project.plot, northAngleDeg: ((deg % 360) + 360) % 360 },
+        updatedAt: Date.now(),
+      },
+    })),
+
+  setSetback: (side, meters) =>
+    set((s) => ({
+      project: {
+        ...s.project,
+        plot: {
+          ...s.project.plot,
+          setbacksM: {
+            ...s.project.plot.setbacksM,
+            [side]: Math.max(0, meters),
+          },
+        },
+        updatedAt: Date.now(),
+      },
+    })),
+
+  setFloorsCount: (count) =>
+    set((s) => {
+      const clamped = Math.max(1, Math.min(5, Math.round(count)));
+      const currentFloors = [...s.project.floors];
+      while (currentFloors.length < clamped) {
+        currentFloors.push(
+          createDefaultFloor(currentFloors.length, s.project.plot.defaultFloorHeightM)
+        );
+      }
+      if (currentFloors.length > clamped) {
+        currentFloors.length = clamped;
+      }
+      return {
+        project: {
+          ...s.project,
+          plot: { ...s.project.plot, defaultFloorsCount: clamped },
+          floors: currentFloors,
+          activeFloorIndex: Math.min(s.project.activeFloorIndex, clamped - 1),
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  setDefaultFloorHeight: (meters) =>
+    set((s) => {
+      const h = Math.max(2.1, Math.min(6.0, meters));
+      return {
+        project: {
+          ...s.project,
+          plot: { ...s.project.plot, defaultFloorHeightM: h },
+          floors: s.project.floors.map((f) => ({ ...f, heightM: h })),
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  setWallThickness: (kind, meters) =>
+    set((s) => {
+      const t = Math.max(0.05, Math.min(0.6, meters));
+      return {
+        project: {
+          ...s.project,
+          plot: {
+            ...s.project.plot,
+            outerWallThicknessM: kind === 'outer' ? t : s.project.plot.outerWallThicknessM,
+            innerWallThicknessM: kind === 'inner' ? t : s.project.plot.innerWallThicknessM,
+          },
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  setActiveFloor: (index) =>
+    set((s) => ({
+      project: {
+        ...s.project,
+        activeFloorIndex: Math.max(0, Math.min(s.project.floors.length - 1, index)),
+      },
+    })),
+
+  pushHistory: () =>
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+      redoStack: [],
+    })),
+
+  undo: () =>
+    set((s) => {
+      if (s.undoStack.length === 0) return s;
+      const prev = s.undoStack[s.undoStack.length - 1];
+      return {
+        project: {
+          ...s.project,
+          floors: prev,
+          activeFloorIndex: Math.min(s.project.activeFloorIndex, prev.length - 1),
+          updatedAt: Date.now(),
+        },
+        undoStack: s.undoStack.slice(0, -1),
+        redoStack: [...s.redoStack, cloneFloors(s.project.floors)],
+      };
+    }),
+
+  redo: () =>
+    set((s) => {
+      if (s.redoStack.length === 0) return s;
+      const next = s.redoStack[s.redoStack.length - 1];
+      return {
+        project: {
+          ...s.project,
+          floors: next,
+          activeFloorIndex: Math.min(s.project.activeFloorIndex, next.length - 1),
+          updatedAt: Date.now(),
+        },
+        undoStack: [...s.undoStack, cloneFloors(s.project.floors)],
+        redoStack: s.redoStack.slice(0, -1),
+      };
+    }),
+
+  addWall: (start, end, isOuter = true) =>
+    set((s) => {
+      if (distance2D(start, end) < 0.05) return s;
+      const floorIdx = s.project.activeFloorIndex;
+      const floor = s.project.floors[floorIdx];
+      const thicknessM = isOuter
+        ? s.project.plot.outerWallThicknessM
+        : s.project.plot.innerWallThicknessM;
+
+      const nextWalls = mergeWallIntoList(
+        floor.walls,
+        {
+          start,
+          end,
+          thicknessM,
+          isOuter,
+          paintColor: '#f8fafc',
+          materialId: 'plaster',
+        },
+        () => nextId('wall')
+      );
+
+      const nextFloors = s.project.floors.map((f, i) =>
+        i === floorIdx ? { ...f, walls: nextWalls } : f
+      );
+
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: nextFloors,
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  addRoomWithWalls: (vertices, name, isOuter = true) => {
+    const roomId = nextId('room');
+    set((s) => {
+      if (vertices.length < 3) return s;
+      const floorIdx = s.project.activeFloorIndex;
+      const floor = s.project.floors[floorIdx];
+      const thicknessM = isOuter
+        ? s.project.plot.outerWallThicknessM
+        : s.project.plot.innerWallThicknessM;
+
+      let nextWalls = [...floor.walls];
+      for (let i = 0; i < vertices.length; i++) {
+        const start = vertices[i];
+        const end = vertices[(i + 1) % vertices.length];
+        nextWalls = mergeWallIntoList(
+          nextWalls,
+          {
+            start,
+            end,
+            thicknessM,
+            isOuter,
+            paintColor: '#f8fafc',
+            materialId: 'plaster',
+          },
+          () => nextId('wall')
+        );
+      }
+
+      const roomName = name?.trim() || `Room ${floor.rooms.length + 1}`;
+      const newRoom: Room = {
+        id: roomId,
+        name: roomName,
+        vertices,
+        floorColor: '#e2e8f0',
+        floorMaterialId: 'tile_light',
+        ceilingColor: '#ffffff',
+      };
+
+      const nextFloors = s.project.floors.map((f, i) =>
+        i === floorIdx ? { ...f, walls: nextWalls, rooms: [...f.rooms, newRoom] } : f
+      );
+
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: nextFloors,
+          updatedAt: Date.now(),
+        },
+      };
+    });
+    return roomId;
+  },
+
+  updateWall: (wallId, patch, recordHistory = false) =>
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      const nextFloors = s.project.floors.map((f, i) =>
+        i === floorIdx
+          ? {
+              ...f,
+              walls: f.walls.map((w) => (w.id === wallId ? { ...w, ...patch } : w)),
+            }
+          : f
+      );
+      return {
+        undoStack: recordHistory
+          ? [...s.undoStack.slice(-29), cloneFloors(s.project.floors)]
+          : s.undoStack,
+        redoStack: recordHistory ? [] : s.redoStack,
+        project: {
+          ...s.project,
+          floors: nextFloors,
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  deleteWall: (wallId) =>
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      const nextFloors = s.project.floors.map((f, i) =>
+        i === floorIdx
+          ? {
+              ...f,
+              walls: f.walls.filter((w) => w.id !== wallId),
+              openings: f.openings.filter((o) => o.wallId !== wallId),
+            }
+          : f
+      );
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: nextFloors,
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  renameRoom: (roomId, name) =>
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      const nextFloors = s.project.floors.map((f, i) =>
+        i === floorIdx
+          ? {
+              ...f,
+              rooms: f.rooms.map((r) => (r.id === roomId ? { ...r, name } : r)),
+            }
+          : f
+      );
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: nextFloors,
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  deleteRoom: (roomId) =>
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      const nextFloors = s.project.floors.map((f, i) =>
+        i === floorIdx
+          ? {
+              ...f,
+              rooms: f.rooms.filter((r) => r.id !== roomId),
+            }
+          : f
+      );
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: nextFloors,
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  copyFloorAbove: () =>
+    set((s) => {
+      const currIdx = s.project.activeFloorIndex;
+      const targetIdx = currIdx + 1;
+      if (targetIdx >= 5) return s;
+
+      const source = s.project.floors[currIdx];
+      const copied: FloorPlan = {
+        ...cloneFloors([source])[0],
+        id: `floor-${targetIdx + 1}`,
+        index: targetIdx,
+        name: `Floor ${targetIdx}`,
+        walls: source.walls.map((w) => ({ ...w, id: nextId('wall') })),
+        rooms: source.rooms.map((r) => ({ ...r, id: nextId('room') })),
+        openings: [],
+        stairs: [],
+        furniture: [],
+      };
+
+      const nextFloors = [...s.project.floors];
+      if (targetIdx < nextFloors.length) {
+        nextFloors[targetIdx] = copied;
+      } else {
+        nextFloors.push(copied);
+      }
+
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          plot: {
+            ...s.project.plot,
+            defaultFloorsCount: Math.max(s.project.plot.defaultFloorsCount, nextFloors.length),
+          },
+          floors: nextFloors,
+          activeFloorIndex: targetIdx,
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  setCompoundWall: (patch) =>
+    set((s) => ({
+      project: {
+        ...s.project,
+        plot: {
+          ...s.project.plot,
+          compoundWall: { ...s.project.plot.compoundWall, ...patch },
+        },
+        updatedAt: Date.now(),
+      },
+    })),
+
+  setFloorRoof: (floorIndex, patch) =>
+    set((s) => ({
+      project: {
+        ...s.project,
+        floors: s.project.floors.map((f, i) =>
+          i === floorIndex ? { ...f, roof: { ...f.roof, ...patch } } : f
+        ),
+        updatedAt: Date.now(),
+      },
+    })),
+
+  loadSampleHouse: () =>
+    set((s) => {
+      const sample = createTwoFloorSampleHouse();
+      // Preserve user's active unit choice when loading sample
+      sample.units = { ...s.project.units };
+      return {
+        project: sample,
+        undoStack: [],
+        redoStack: [],
+      };
+    }),
+
+  addOpening: (wallId, type, offsetM) => {
+    let createdId: string | null = null;
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      const floor = s.project.floors[floorIdx];
+      const wall = floor.walls.find((w) => w.id === wallId);
+      if (!wall) return s;
+
+      const wallLen = distance2D(wall.start, wall.end);
+      const defaultW = type === 'door' ? 0.95 : 1.2;
+      const widthM = Math.min(defaultW, Math.max(0.4, wallLen - 0.1));
+      if (wallLen < 0.5) return s;
+
+      const clampedOffset = Math.max(0.05, Math.min(wallLen - widthM - 0.05, offsetM - widthM / 2));
+      createdId = nextId('op');
+      const newOpening: Opening = {
+        id: createdId,
+        wallId,
+        type,
+        offsetM: clampedOffset,
+        widthM,
+        heightM: type === 'window' ? 1.2 : 2.1,
+        sillHeightM: type === 'window' ? 0.9 : 0,
+        swing: type === 'door' ? 'left' : 'none',
+      };
+
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx ? { ...f, openings: [...f.openings, newOpening] } : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    });
+    return createdId;
+  },
+
+  updateOpening: (openingId, patch, recordHistory = false) =>
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      return {
+        undoStack: recordHistory
+          ? [...s.undoStack.slice(-29), cloneFloors(s.project.floors)]
+          : s.undoStack,
+        redoStack: recordHistory ? [] : s.redoStack,
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx
+              ? {
+                  ...f,
+                  openings: f.openings.map((o) => (o.id === openingId ? { ...o, ...patch } : o)),
+                }
+              : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  deleteOpening: (openingId) =>
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx
+              ? { ...f, openings: f.openings.filter((o) => o.id !== openingId) }
+              : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  addStair: (position, type = 'straight', extra) => {
+    const id = nextId('stair');
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      const newStair: Stair = {
+        id,
+        position,
+        rotationDeg: 0,
+        widthM: extra?.widthM ?? 1.1,
+        lengthM: extra?.lengthM ?? 2.4,
+        type,
+        ...extra,
+      };
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx ? { ...f, stairs: [...f.stairs, newStair] } : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    });
+    return id;
+  },
+
+  updateStair: (stairId, patch, recordHistory = false) =>
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      return {
+        undoStack: recordHistory
+          ? [...s.undoStack.slice(-29), cloneFloors(s.project.floors)]
+          : s.undoStack,
+        redoStack: recordHistory ? [] : s.redoStack,
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx
+              ? {
+                  ...f,
+                  stairs: f.stairs.map((st) => (st.id === stairId ? { ...st, ...patch } : st)),
+                }
+              : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  deleteStair: (stairId) =>
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx
+              ? { ...f, stairs: f.stairs.filter((st) => st.id !== stairId) }
+              : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  toggleFavorite: (catalogId) =>
+    set((s) => ({
+      favoriteCatalogIds: s.favoriteCatalogIds.includes(catalogId)
+        ? s.favoriteCatalogIds.filter((id) => id !== catalogId)
+        : [...s.favoriteCatalogIds, catalogId],
+    })),
+
+  addFurniture: (catalogItem, position, style) => {
+    const id = nextId('furn');
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      const floor = s.project.floors[floorIdx];
+      let px = position?.x;
+      let pz = position?.z;
+      if (px === undefined || pz === undefined) {
+        if (floor.rooms.length > 0) {
+          const box = getBoundingBox(floor.rooms[0].vertices);
+          px = box.minX + box.width / 2;
+          pz = box.minY + box.height / 2;
+        } else {
+          px = s.project.plot.widthM / 2;
+          pz = s.project.plot.lengthM / 2;
+        }
+      }
+
+      const newItem: FurnitureItem = {
+        id,
+        catalogId: catalogItem.id,
+        category: catalogItem.category,
+        name: catalogItem.name,
+        position: { x: px, y: 0, z: pz },
+        rotationDeg: 0,
+        sizeM: { ...catalogItem.defaultSizeM },
+        color: catalogItem.defaultColor,
+        secondaryColor: catalogItem.secondaryColor,
+        archetype: catalogItem.archetype,
+        style: style ?? catalogItem.styles[0],
+        finish: catalogItem.defaultFinish,
+      };
+
+      const nextRecent = [
+        catalogItem.id,
+        ...s.recentCatalogIds.filter((cid) => cid !== catalogItem.id),
+      ].slice(0, 12);
+
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        recentCatalogIds: nextRecent,
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx ? { ...f, furniture: [...f.furniture, newItem] } : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    });
+    return id;
+  },
+
+  updateFurniture: (id, patch, recordHistory = false) =>
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      return {
+        undoStack: recordHistory
+          ? [...s.undoStack.slice(-29), cloneFloors(s.project.floors)]
+          : s.undoStack,
+        redoStack: recordHistory ? [] : s.redoStack,
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx
+              ? {
+                  ...f,
+                  furniture: f.furniture.map((item) =>
+                    item.id === id ? { ...item, ...patch } : item
+                  ),
+                }
+              : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  deleteFurniture: (id) =>
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx
+              ? { ...f, furniture: f.furniture.filter((item) => item.id !== id) }
+              : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  duplicateFurniture: (id) => {
+    let newId: string | null = null;
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      const floor = s.project.floors[floorIdx];
+      const orig = floor.furniture.find((item) => item.id === id);
+      if (!orig) return s;
+      newId = nextId('furn');
+      const copy: FurnitureItem = {
+        ...JSON.parse(JSON.stringify(orig)),
+        id: newId,
+        locked: false,
+        position: {
+          x: orig.position.x + 0.4,
+          y: orig.position.y,
+          z: orig.position.z + 0.4,
+        },
+      };
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx ? { ...f, furniture: [...f.furniture, copy] } : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    });
+    return newId;
+  },
+
+  snapFurnitureToWall: (id) =>
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      const floor = s.project.floors[floorIdx];
+      const item = floor.furniture.find((f) => f.id === id);
+      if (!item || item.locked) return s;
+      const snapped = snapFurnitureToNearestWall(item, floor);
+      if (!snapped) return s;
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx
+              ? {
+                  ...f,
+                  furniture: f.furniture.map((it) =>
+                    it.id === id
+                      ? { ...it, position: snapped.position, rotationDeg: snapped.rotationDeg }
+                      : it
+                  ),
+                }
+              : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  groupFurnitureIds: (ids) =>
+    set((s) => {
+      if (ids.length < 2) return s;
+      const gid = nextId('grp');
+      const floorIdx = s.project.activeFloorIndex;
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx
+              ? {
+                  ...f,
+                  furniture: f.furniture.map((it) =>
+                    ids.includes(it.id) ? { ...it, groupId: gid } : it
+                  ),
+                }
+              : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  ungroupFurniture: (groupId) =>
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx
+              ? {
+                  ...f,
+                  furniture: f.furniture.map((it) =>
+                    it.groupId === groupId ? { ...it, groupId: undefined } : it
+                  ),
+                }
+              : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  applySmartFurnishing: (roomId, roomType, tier, style) => {
+    let addedCount = 0;
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      const floor = s.project.floors[floorIdx];
+      const room = floor.rooms.find((r) => r.id === roomId);
+      if (!room) return s;
+      const generated = generateSmartRoomFurniture(
+        room,
+        floor,
+        roomType,
+        tier,
+        style,
+        () => nextId('furn')
+      );
+      addedCount = generated.length;
+      if (generated.length === 0) return s;
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx ? { ...f, furniture: [...f.furniture, ...generated] } : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    });
+    return addedCount;
+  },
+
+  updateRoomMaterials: (roomId, patch) =>
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx
+              ? {
+                  ...f,
+                  rooms: f.rooms.map((r) => (r.id === roomId ? { ...r, ...patch } : r)),
+                }
+              : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  updateWallPaint: (wallId, paintColor) =>
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx
+              ? {
+                  ...f,
+                  walls: f.walls.map((w) => (w.id === wallId ? { ...w, paintColor } : w)),
+                }
+              : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  loadProject: (project) =>
+    set({
+      project,
+      undoStack: [],
+      redoStack: [],
+    }),
+
+  createNewProject: () =>
+    set({
+      project: createDefaultProject(),
+      undoStack: [],
+      redoStack: [],
+    }),
+}));

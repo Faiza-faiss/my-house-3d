@@ -1,0 +1,727 @@
+import { useEffect, useRef, useState } from 'react';
+import { Circle, Group, Label, Layer, Line, Rect, Stage, Tag, Text } from 'react-konva';
+import type Konva from 'konva';
+import { Maximize, ZoomIn, ZoomOut } from 'lucide-react';
+import { useHouseStore } from '../store/useHouseStore';
+import type { Point2D } from '../types/house';
+import { distance2D, getBoundingBox, getBuildableRect, getPlotVertices, polygonAreaSqM } from '../utils/geometry';
+import { formatArea, formatLength, parseLengthInput } from '../utils/units';
+import { simplifyFreehandToWalls, snapPoint, type SnapResult } from '../utils/wallGeometry';
+import type { DrawTool } from './RoomsSidebar';
+
+interface RoomsEditor2DProps {
+  tool: DrawTool;
+  snapEnabled: boolean;
+  wallKind: 'outer' | 'inner';
+  selectedWallId: string | null;
+  setSelectedWallId: (id: string | null) => void;
+  selectedRoomId: string | null;
+  setSelectedRoomId: (id: string | null) => void;
+  selectedOpeningId: string | null;
+  setSelectedOpeningId: (id: string | null) => void;
+  selectedStairId: string | null;
+  setSelectedStairId: (id: string | null) => void;
+}
+
+export function RoomsEditor2D({
+  tool,
+  snapEnabled,
+  wallKind,
+  selectedWallId,
+  setSelectedWallId,
+  selectedRoomId,
+  setSelectedRoomId,
+  selectedOpeningId,
+  setSelectedOpeningId,
+  selectedStairId,
+  setSelectedStairId,
+}: RoomsEditor2DProps) {
+  const {
+    project,
+    addWall,
+    addRoomWithWalls,
+    updateWall,
+    addOpening,
+    addStair,
+    updateStair,
+    pushHistory,
+  } = useHouseStore();
+  const floor = project.floors[project.activeFloorIndex] ?? project.floors[0];
+  const { plot, units } = project;
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<Konva.Stage | null>(null);
+  const [stageSize, setStageSize] = useState({ width: 800, height: 600 });
+
+  // Pixels per meter & pan offset
+  const [ppm, setPpm] = useState(32);
+  const [pan, setPan] = useState({ x: 80, y: 60 });
+
+  // Drawing state
+  const [drawStart, setDrawStart] = useState<Point2D | null>(null);
+  const [cursorM, setCursorM] = useState<Point2D | null>(null);
+  const [snapInfo, setSnapInfo] = useState<SnapResult | null>(null);
+  const [freehandPts, setFreehandPts] = useState<Point2D[]>([]);
+  const [isPanning, setIsPanning] = useState(false);
+  const lastPanPointer = useRef<{ x: number; y: number } | null>(null);
+
+  // Exact length quick-entry when drawing a wall
+  const [exactLenText, setExactLenText] = useState('');
+
+  const plotVertices = getPlotVertices(plot);
+  const buildable = getBuildableRect(plot);
+
+  // Fit plot in view on mount or stage resize
+  const fitToPlot = (w = stageSize.width, h = stageSize.height) => {
+    const bbox = getBoundingBox(plotVertices);
+    const padPx = 80;
+    const scaleX = (w - padPx * 2) / Math.max(1, bbox.width);
+    const scaleY = (h - padPx * 2) / Math.max(1, bbox.height);
+    const nextPpm = Math.max(12, Math.min(80, Math.min(scaleX, scaleY)));
+    const nextPanX = (w - bbox.width * nextPpm) / 2 - bbox.minX * nextPpm;
+    const nextPanY = (h - bbox.height * nextPpm) / 2 - bbox.minY * nextPpm;
+    setPpm(nextPpm);
+    setPan({ x: nextPanX, y: nextPanY });
+  };
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const { width, height } = entry.contentRect;
+        if (width > 50 && height > 50) {
+          setStageSize({ width, height });
+        }
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    fitToPlot(stageSize.width, stageSize.height);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plot.widthM, plot.lengthM]);
+
+  const gridSizeM =
+    units.length === 'ft_in' || units.length === 'ft_dec' || units.length === 'in'
+      ? 0.3048 // 1 ft grid
+      : 0.5; // 0.5 m grid
+
+  const stageToMeters = (sx: number, sy: number): Point2D => ({
+    x: (sx - pan.x) / ppm,
+    y: (sy - pan.y) / ppm,
+  });
+
+  const getSnappedFromPointer = (stage: Konva.Stage): SnapResult | null => {
+    const pos = stage.getPointerPosition();
+    if (!pos) return null;
+    const raw = stageToMeters(pos.x, pos.y);
+    return snapPoint(raw, floor.walls, plotVertices, gridSizeM, snapEnabled, 0.35);
+  };
+
+  const handlePointerDown = (e: Konva.KonvaEventObject<PointerEvent>) => {
+    const stage = e.target.getStage();
+    if (!stage) return;
+
+    if (tool === 'select') {
+      // Pan if clicking on empty stage background
+      if (e.target === stage) {
+        setSelectedWallId(null);
+        setSelectedRoomId(null);
+        setSelectedOpeningId(null);
+        setSelectedStairId(null);
+        const pos = stage.getPointerPosition();
+        if (pos) {
+          setIsPanning(true);
+          lastPanPointer.current = pos;
+        }
+      }
+      return;
+    }
+
+    const snapped = getSnappedFromPointer(stage);
+    if (!snapped) return;
+
+    if (tool === 'stair') {
+      const id = addStair(snapped.point);
+      setSelectedWallId(null);
+      setSelectedRoomId(null);
+      setSelectedOpeningId(null);
+      setSelectedStairId(id);
+      return;
+    }
+
+    if (tool === 'door' || tool === 'window' || tool === 'opening') {
+      const pos = stage.getPointerPosition();
+      if (!pos) return;
+      const raw = stageToMeters(pos.x, pos.y);
+      // Find closest wall within 0.6 m
+      let bestWallId: string | null = null;
+      let bestDist = 0.6;
+      let bestOffset = 0;
+      for (const w of floor.walls) {
+        const len = distance2D(w.start, w.end);
+        if (len < 0.5) continue;
+        const dx = (w.end.x - w.start.x) / len;
+        const dy = (w.end.y - w.start.y) / len;
+        const t = Math.max(0, Math.min(len, (raw.x - w.start.x) * dx + (raw.y - w.start.y) * dy));
+        const px = w.start.x + t * dx;
+        const py = w.start.y + t * dy;
+        const d = distance2D(raw, { x: px, y: py });
+        if (d < bestDist) {
+          bestDist = d;
+          bestWallId = w.id;
+          bestOffset = t;
+        }
+      }
+      if (bestWallId) {
+        const id = addOpening(bestWallId, tool, bestOffset);
+        if (id) {
+          setSelectedWallId(null);
+          setSelectedRoomId(null);
+          setSelectedStairId(null);
+          setSelectedOpeningId(id);
+        }
+      }
+      return;
+    }
+
+    if (tool === 'freehand') {
+      setFreehandPts([snapped.point]);
+      return;
+    }
+
+    if (tool === 'rect_room' || tool === 'wall') {
+      if (!drawStart) {
+        setDrawStart(snapped.point);
+        setCursorM(snapped.point);
+        setExactLenText('');
+      } else {
+        // Second click completes shape
+        if (tool === 'rect_room') {
+          const w = Math.abs(snapped.point.x - drawStart.x);
+          const h = Math.abs(snapped.point.y - drawStart.y);
+          if (w >= 0.3 && h >= 0.3) {
+            const minX = Math.min(drawStart.x, snapped.point.x);
+            const maxX = Math.max(drawStart.x, snapped.point.x);
+            const minY = Math.min(drawStart.y, snapped.point.y);
+            const maxY = Math.max(drawStart.y, snapped.point.y);
+            const id = addRoomWithWalls(
+              [
+                { x: minX, y: minY },
+                { x: maxX, y: minY },
+                { x: maxX, y: maxY },
+                { x: minX, y: maxY },
+              ],
+              undefined,
+              wallKind === 'outer'
+            );
+            setSelectedRoomId(id);
+          }
+        } else {
+          if (distance2D(drawStart, snapped.point) >= 0.1) {
+            addWall(drawStart, snapped.point, wallKind === 'outer');
+          }
+        }
+        setDrawStart(null);
+        setCursorM(null);
+        setExactLenText('');
+      }
+    }
+  };
+
+  const handlePointerMove = (e: Konva.KonvaEventObject<PointerEvent>) => {
+    const stage = e.target.getStage();
+    if (!stage) return;
+
+    if (isPanning && lastPanPointer.current) {
+      const pos = stage.getPointerPosition();
+      if (pos) {
+        setPan((prev) => ({
+          x: prev.x + (pos.x - lastPanPointer.current!.x),
+          y: prev.y + (pos.y - lastPanPointer.current!.y),
+        }));
+        lastPanPointer.current = pos;
+      }
+      return;
+    }
+
+    const pos = stage.getPointerPosition();
+    if (!pos) return;
+    const raw = stageToMeters(pos.x, pos.y);
+
+    if (tool === 'freehand' && freehandPts.length > 0) {
+      const last = freehandPts[freehandPts.length - 1];
+      if (distance2D(last, raw) > 0.12) {
+        setFreehandPts((pts) => [...pts, raw]);
+      }
+      return;
+    }
+
+    if (tool !== 'select') {
+      const snapped = snapPoint(raw, floor.walls, plotVertices, gridSizeM, snapEnabled, 0.35);
+      setSnapInfo(snapped);
+      setCursorM(snapped.point);
+    } else {
+      setSnapInfo(null);
+    }
+  };
+
+  const handlePointerUp = () => {
+    setIsPanning(false);
+    lastPanPointer.current = null;
+
+    if (tool === 'freehand' && freehandPts.length >= 2) {
+      const { vertices, closed } = simplifyFreehandToWalls(freehandPts, 0.25);
+      if (closed && vertices.length >= 3) {
+        const id = addRoomWithWalls(vertices, undefined, wallKind === 'outer');
+        setSelectedRoomId(id);
+      } else if (vertices.length >= 2) {
+        for (let i = 0; i < vertices.length - 1; i++) {
+          addWall(vertices[i], vertices[i + 1], wallKind === 'outer');
+        }
+      }
+      setFreehandPts([]);
+    }
+  };
+
+  const handleWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
+    e.evt.preventDefault();
+    const stage = stageRef.current;
+    if (!stage) return;
+    const pointer = stage.getPointerPosition();
+    if (!pointer) return;
+
+    const factor = e.evt.deltaY < 0 ? 1.12 : 1 / 1.12;
+    const nextPpm = Math.max(10, Math.min(120, ppm * factor));
+    const worldX = (pointer.x - pan.x) / ppm;
+    const worldY = (pointer.y - pan.y) / ppm;
+    setPpm(nextPpm);
+    setPan({
+      x: pointer.x - worldX * nextPpm,
+      y: pointer.y - worldY * nextPpm,
+    });
+  };
+
+  const applyExactWallLength = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!drawStart || !cursorM || tool !== 'wall') return;
+    const lenM = parseLengthInput(exactLenText, units.length);
+    if (!lenM || lenM < 0.1) return;
+    const dist = distance2D(drawStart, cursorM);
+    const dx = dist > 0.01 ? (cursorM.x - drawStart.x) / dist : 1;
+    const dy = dist > 0.01 ? (cursorM.y - drawStart.y) / dist : 0;
+    addWall(drawStart, { x: drawStart.x + dx * lenM, y: drawStart.y + dy * lenM }, wallKind === 'outer');
+    setDrawStart(null);
+    setCursorM(null);
+    setExactLenText('');
+  };
+
+  // Grid lines covering visible canvas
+  const minGridX = Math.floor((-pan.x / ppm) / gridSizeM) * gridSizeM;
+  const maxGridX = Math.ceil(((stageSize.width - pan.x) / ppm) / gridSizeM) * gridSizeM;
+  const minGridY = Math.floor((-pan.y / ppm) / gridSizeM) * gridSizeM;
+  const maxGridY = Math.ceil(((stageSize.height - pan.y) / ppm) / gridSizeM) * gridSizeM;
+
+  const gridLines: number[][] = [];
+  for (let x = minGridX; x <= maxGridX; x += gridSizeM) {
+    gridLines.push([x * ppm + pan.x, 0, x * ppm + pan.x, stageSize.height]);
+  }
+  for (let y = minGridY; y <= maxGridY; y += gridSizeM) {
+    gridLines.push([0, y * ppm + pan.y, stageSize.width, y * ppm + pan.y]);
+  }
+
+  const toPx = (pt: Point2D) => ({ x: pt.x * ppm + pan.x, y: pt.y * ppm + pan.y });
+  const plotPxPts = plotVertices.flatMap((v) => [v.x * ppm + pan.x, v.y * ppm + pan.y]);
+
+  const selectedWall = floor.walls.find((w) => w.id === selectedWallId) ?? null;
+
+  return (
+    <div className="konva-wrap" ref={containerRef}>
+      {/* Floating Top-Right Zoom Toolbar */}
+      <div className="canvas-toolbar">
+        <button
+          type="button"
+          className="toolbar-btn"
+          onClick={() => setPpm((p) => Math.min(120, p * 1.2))}
+          title="Zoom in"
+        >
+          <ZoomIn size={16} />
+        </button>
+        <button
+          type="button"
+          className="toolbar-btn"
+          onClick={() => setPpm((p) => Math.max(10, p / 1.2))}
+          title="Zoom out"
+        >
+          <ZoomOut size={16} />
+        </button>
+        <button
+          type="button"
+          className="toolbar-btn"
+          onClick={() => fitToPlot()}
+          title="Fit plot to screen"
+        >
+          <Maximize size={16} />
+        </button>
+      </div>
+
+      {/* Exact Length Input Bar when drawing a Wall */}
+      {tool === 'wall' && drawStart && (
+        <form className="exact-length-bar" onSubmit={applyExactWallLength}>
+          <span>Exact length:</span>
+          <input
+            type="text"
+            className="exact-length-input"
+            value={exactLenText}
+            onChange={(e) => setExactLenText(e.target.value)}
+            placeholder={`e.g. 12'6" or 3.8 m`}
+            autoFocus
+          />
+          <button type="submit" className="btn-primary">
+            Place
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => {
+              setDrawStart(null);
+              setCursorM(null);
+              setExactLenText('');
+            }}
+          >
+            Cancel
+          </button>
+        </form>
+      )}
+
+      <Stage
+        ref={stageRef}
+        width={stageSize.width}
+        height={stageSize.height}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onWheel={handleWheel}
+        style={{ cursor: tool === 'select' ? (isPanning ? 'grabbing' : 'default') : 'crosshair' }}
+      >
+        {/* Background Grid + Plot */}
+        <Layer>
+          {gridLines.map((pts, i) => (
+            <Line key={`g-${i}`} points={pts} stroke="rgba(148, 163, 184, 0.22)" strokeWidth={1} />
+          ))}
+
+          {/* Plot Boundary */}
+          <Line
+            points={plotPxPts}
+            closed
+            fill="rgba(37, 99, 235, 0.06)"
+            stroke="#2563eb"
+            strokeWidth={2}
+          />
+
+          {/* Buildable Setback Box */}
+          {buildable.width > 0 && buildable.length > 0 && (
+            <Rect
+              x={buildable.x * ppm + pan.x}
+              y={buildable.y * ppm + pan.y}
+              width={buildable.width * ppm}
+              height={buildable.length * ppm}
+              stroke="#059669"
+              strokeWidth={1.5}
+              dash={[6, 4]}
+            />
+          )}
+        </Layer>
+
+        {/* Rooms & Walls */}
+        <Layer>
+          {floor.rooms.map((room) => {
+            const pts = room.vertices.flatMap((v) => [v.x * ppm + pan.x, v.y * ppm + pan.y]);
+            const box = getBoundingBox(room.vertices);
+            const cx = (box.minX + box.width / 2) * ppm + pan.x;
+            const cy = (box.minY + box.height / 2) * ppm + pan.y;
+            const isSel = room.id === selectedRoomId;
+            return (
+              <Group
+                key={room.id}
+                onClick={() => {
+                  if (tool === 'select') {
+                    setSelectedWallId(null);
+                    setSelectedRoomId(room.id);
+                  }
+                }}
+              >
+                <Line
+                  points={pts}
+                  closed
+                  fill={isSel ? 'rgba(37, 99, 235, 0.18)' : 'rgba(226, 232, 240, 0.45)'}
+                  stroke={isSel ? '#2563eb' : 'transparent'}
+                  strokeWidth={2}
+                />
+                <Text
+                  x={cx - 65}
+                  y={cy - 16}
+                  width={130}
+                  align="center"
+                  text={`${room.name}\n${formatArea(polygonAreaSqM(room.vertices), units.area)}`}
+                  fontSize={12}
+                  fontStyle="bold"
+                  fill="#0f172a"
+                />
+              </Group>
+            );
+          })}
+
+          {/* Stairs in 2D */}
+          {floor.stairs.map((st) => {
+            const cx = st.position.x * ppm + pan.x;
+            const cy = st.position.y * ppm + pan.y;
+            const wPx = st.widthM * ppm;
+            const lPx = st.lengthM * ppm;
+            const isSel = st.id === selectedStairId;
+            return (
+              <Group
+                key={st.id}
+                x={cx}
+                y={cy}
+                rotation={st.rotationDeg}
+                draggable={tool === 'select'}
+                onDragStart={() => pushHistory()}
+                onDragEnd={(ev) => {
+                  const pt = stageToMeters(ev.target.x(), ev.target.y());
+                  const snapped = snapPoint(pt, floor.walls, plotVertices, gridSizeM, snapEnabled, 0.35);
+                  updateStair(st.id, { position: snapped.point }, false);
+                }}
+                onClick={(ev) => {
+                  if (tool === 'select') {
+                    ev.cancelBubble = true;
+                    setSelectedWallId(null);
+                    setSelectedRoomId(null);
+                    setSelectedOpeningId(null);
+                    setSelectedStairId(st.id);
+                  }
+                }}
+              >
+                <Rect
+                  x={-wPx / 2}
+                  y={-lPx / 2}
+                  width={wPx}
+                  height={lPx}
+                  fill={isSel ? 'rgba(37, 99, 235, 0.25)' : 'rgba(148, 163, 184, 0.35)'}
+                  stroke={isSel ? '#2563eb' : '#475569'}
+                  strokeWidth={isSel ? 2.5 : 1.5}
+                />
+                {Array.from({ length: 6 }).map((_, idx) => {
+                  const yOff = -lPx / 2 + ((idx + 1) * lPx) / 7;
+                  return (
+                    <Line
+                      key={idx}
+                      points={[-wPx / 2, yOff, wPx / 2, yOff]}
+                      stroke="#64748b"
+                      strokeWidth={1}
+                    />
+                  );
+                })}
+                <Text
+                  x={-wPx / 2}
+                  y={-7}
+                  width={wPx}
+                  align="center"
+                  text="STAIRS"
+                  fontSize={9}
+                  fontStyle="bold"
+                  fill="#334155"
+                />
+              </Group>
+            );
+          })}
+
+          {floor.walls.map((wall) => {
+            const s = toPx(wall.start);
+            const e = toPx(wall.end);
+            const isSel = wall.id === selectedWallId;
+            const len = distance2D(wall.start, wall.end);
+            const midX = (s.x + e.x) / 2;
+            const midY = (s.y + e.y) / 2;
+            const dx = len > 0.01 ? (wall.end.x - wall.start.x) / len : 1;
+            const dy = len > 0.01 ? (wall.end.y - wall.start.y) / len : 0;
+            const wallOpenings = floor.openings.filter((o) => o.wallId === wall.id);
+
+            return (
+              <Group key={wall.id}>
+                <Line
+                  points={[s.x, s.y, e.x, e.y]}
+                  stroke={isSel ? '#2563eb' : wall.isOuter ? '#1e293b' : '#475569'}
+                  strokeWidth={Math.max(4, wall.thicknessM * ppm)}
+                  lineCap="round"
+                  hitStrokeWidth={18}
+                  onClick={() => {
+                    if (tool === 'select') {
+                      setSelectedRoomId(null);
+                      setSelectedWallId(wall.id);
+                    }
+                  }}
+                />
+                {wallOpenings.map((op) => {
+                  const ox1 = (wall.start.x + dx * op.offsetM) * ppm + pan.x;
+                  const oy1 = (wall.start.y + dy * op.offsetM) * ppm + pan.y;
+                  const ox2 = (wall.start.x + dx * (op.offsetM + op.widthM)) * ppm + pan.x;
+                  const oy2 = (wall.start.y + dy * (op.offsetM + op.widthM)) * ppm + pan.y;
+                  const isOpSel = op.id === selectedOpeningId;
+                  return (
+                    <Line
+                      key={op.id}
+                      points={[ox1, oy1, ox2, oy2]}
+                      stroke={
+                        isOpSel
+                          ? '#2563eb'
+                          : op.type === 'door'
+                            ? '#b45309'
+                            : op.type === 'window'
+                              ? '#0284c7'
+                              : '#10b981'
+                      }
+                      strokeWidth={Math.max(6, wall.thicknessM * ppm + 2)}
+                      hitStrokeWidth={18}
+                      onClick={(ev) => {
+                        if (tool === 'select') {
+                          ev.cancelBubble = true;
+                          setSelectedWallId(null);
+                          setSelectedRoomId(null);
+                          setSelectedStairId(null);
+                          setSelectedOpeningId(op.id);
+                        }
+                      }}
+                    />
+                  );
+                })}
+                <Label x={midX} y={midY - 10}>
+                  <Tag fill="rgba(255,255,255,0.88)" cornerRadius={4} stroke="#cbd5e1" strokeWidth={1} />
+                  <Text
+                    text={formatLength(len, units.length)}
+                    fontSize={11}
+                    padding={3}
+                    fill="#0f172a"
+                  />
+                </Label>
+              </Group>
+            );
+          })}
+
+          {/* Draggable Endpoint Handles for Selected Wall */}
+          {tool === 'select' && selectedWall && (
+            <>
+              {(['start', 'end'] as const).map((endKey) => {
+                const pt = toPx(selectedWall[endKey]);
+                return (
+                  <Circle
+                    key={endKey}
+                    x={pt.x}
+                    y={pt.y}
+                    radius={8}
+                    fill="#ffffff"
+                    stroke="#2563eb"
+                    strokeWidth={3}
+                    draggable
+                    onDragStart={() => pushHistory()}
+                    onDragMove={(ev) => {
+                      const raw = stageToMeters(ev.target.x(), ev.target.y());
+                      const other = floor.walls.filter((w) => w.id !== selectedWall.id);
+                      const snapped = snapPoint(raw, other, plotVertices, gridSizeM, snapEnabled, 0.35);
+                      updateWall(selectedWall.id, { [endKey]: snapped.point }, false);
+                    }}
+                  />
+                );
+              })}
+            </>
+          )}
+
+          {/* Live Drawing Previews */}
+          {tool === 'rect_room' && drawStart && cursorM && (
+            <>
+              <Rect
+                x={Math.min(drawStart.x, cursorM.x) * ppm + pan.x}
+                y={Math.min(drawStart.y, cursorM.y) * ppm + pan.y}
+                width={Math.abs(cursorM.x - drawStart.x) * ppm}
+                height={Math.abs(cursorM.y - drawStart.y) * ppm}
+                fill="rgba(37, 99, 235, 0.15)"
+                stroke="#2563eb"
+                strokeWidth={2}
+                dash={[6, 4]}
+              />
+              <Label x={cursorM.x * ppm + pan.x + 12} y={cursorM.y * ppm + pan.y - 24}>
+                <Tag fill="#1e293b" cornerRadius={5} />
+                <Text
+                  text={`${formatLength(Math.abs(cursorM.x - drawStart.x), units.length)} × ${formatLength(
+                    Math.abs(cursorM.y - drawStart.y),
+                    units.length
+                  )} (${formatArea(
+                    Math.abs(cursorM.x - drawStart.x) * Math.abs(cursorM.y - drawStart.y),
+                    units.area
+                  )})`}
+                  fontSize={12}
+                  padding={5}
+                  fill="#ffffff"
+                />
+              </Label>
+            </>
+          )}
+
+          {tool === 'wall' && drawStart && cursorM && (
+            <>
+              <Line
+                points={[
+                  drawStart.x * ppm + pan.x,
+                  drawStart.y * ppm + pan.y,
+                  cursorM.x * ppm + pan.x,
+                  cursorM.y * ppm + pan.y,
+                ]}
+                stroke="#2563eb"
+                strokeWidth={4}
+                dash={[6, 4]}
+              />
+              <Label x={cursorM.x * ppm + pan.x + 12} y={cursorM.y * ppm + pan.y - 24}>
+                <Tag fill="#1e293b" cornerRadius={5} />
+                <Text
+                  text={formatLength(distance2D(drawStart, cursorM), units.length)}
+                  fontSize={12}
+                  padding={5}
+                  fill="#ffffff"
+                />
+              </Label>
+            </>
+          )}
+
+          {tool === 'freehand' && freehandPts.length >= 2 && (
+            <Line
+              points={freehandPts.flatMap((p) => [p.x * ppm + pan.x, p.y * ppm + pan.y])}
+              stroke="#2563eb"
+              strokeWidth={3}
+              tension={0.2}
+            />
+          )}
+
+          {/* Snap Indicator */}
+          {snapInfo && snapInfo.snapType !== 'none' && (
+            <Circle
+              x={snapInfo.point.x * ppm + pan.x}
+              y={snapInfo.point.y * ppm + pan.y}
+              radius={6}
+              stroke={
+                snapInfo.snapType === 'corner'
+                  ? '#10b981'
+                  : snapInfo.snapType === 'wall'
+                    ? '#f59e0b'
+                    : '#3b82f6'
+              }
+              strokeWidth={2}
+            />
+          )}
+        </Layer>
+      </Stage>
+    </div>
+  );
+}
