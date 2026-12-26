@@ -18,8 +18,10 @@ import {
 import { StudioHeader } from './components/studio/StudioHeader';
 import { WorkflowBar } from './components/studio/WorkflowBar';
 import { useHouseStore } from './store/useHouseStore';
-import { getBoundingBox } from './utils/geometry';
+import { distance2D, getBoundingBox } from './utils/geometry';
+import { clampOpeningOffset, getNudgeStepMeters } from './utils/nudge';
 import { saveProjectToDB } from './utils/storage';
+import { formatLength } from './utils/units';
 import './App.css';
 import './styles/studio.css';
 
@@ -60,6 +62,9 @@ export function App() {
     duplicateOpening,
     duplicateStair,
     duplicateFurniture,
+    updateWall,
+    updateOpening,
+    updateRoomVertices,
     updateFurniture,
     copyToClipboard,
     pasteFromClipboard,
@@ -82,6 +87,8 @@ export function App() {
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [selectedOpeningId, setSelectedOpeningId] = useState<string | null>(null);
   const [selectedStairId, setSelectedStairId] = useState<string | null>(null);
+  const [selectedWallEndpoint, setSelectedWallEndpoint] = useState<'start' | 'end' | null>(null);
+  const [selectedRoomVertexIdx, setSelectedRoomVertexIdx] = useState<number | null>(null);
   const [stairModalOpen, setStairModalOpen] = useState(false);
 
   // 3D & Furnish state
@@ -132,11 +139,130 @@ export function App() {
     return () => clearTimeout(timer);
   }, [project]);
 
-  // Global keyboard shortcuts (Undo / Redo / Delete / Copy / Paste / Duplicate / Rotate / Escape)
+  // Global keyboard shortcuts (Arrows precision nudge / Undo / Redo / Delete / Copy / Paste / Duplicate / Rotate / Escape)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      // Arrow-key precision movement (disabled during first-person Walk Inside)
+      if (
+        !view3DOptions.walkMode &&
+        (e.key === 'ArrowUp' ||
+          e.key === 'ArrowDown' ||
+          e.key === 'ArrowLeft' ||
+          e.key === 'ArrowRight')
+      ) {
+        const hasSelection =
+          selectedFurnitureId ||
+          selectedOpeningId ||
+          selectedStairId ||
+          selectedWallId ||
+          selectedRoomId;
+        if (!hasSelection) return;
+
+        e.preventDefault();
+        const stepM = getNudgeStepMeters(project.units.length, e.shiftKey, e.ctrlKey || e.metaKey);
+        const dx = e.key === 'ArrowRight' ? stepM : e.key === 'ArrowLeft' ? -stepM : 0;
+        const dz = e.key === 'ArrowDown' ? stepM : e.key === 'ArrowUp' ? -stepM : 0;
+        const recordHistory = !e.repeat;
+        const activeFloor = project.floors[project.activeFloorIndex];
+        if (!activeFloor) return;
+
+        if (selectedFurnitureId) {
+          const item = activeFloor.furniture.find((f) => f.id === selectedFurnitureId);
+          if (item && !item.locked) {
+            const nx = item.position.x + dx;
+            const nz = item.position.z + dz;
+            updateFurniture(item.id, { position: { ...item.position, x: nx, z: nz } }, recordHistory);
+            showToast(
+              `Nudged ${formatLength(stepM, project.units.length)} → (${formatLength(
+                nx,
+                project.units.length
+              )}, ${formatLength(nz, project.units.length)})`
+            );
+          }
+        } else if (selectedStairId) {
+          const st = activeFloor.stairs.find((s) => s.id === selectedStairId);
+          if (st && !st.locked) {
+            const nx = st.position.x + dx;
+            const ny = st.position.y + dz;
+            updateStair(st.id, { position: { x: nx, y: ny } }, recordHistory);
+            showToast(
+              `Nudged ${formatLength(stepM, project.units.length)} → (${formatLength(
+                nx,
+                project.units.length
+              )}, ${formatLength(ny, project.units.length)})`
+            );
+          }
+        } else if (selectedOpeningId) {
+          const op = activeFloor.openings.find((o) => o.id === selectedOpeningId);
+          const wall = op ? activeFloor.walls.find((w) => w.id === op.wallId) : null;
+          if (op && wall && !op.locked) {
+            const wallLen = distance2D(wall.start, wall.end);
+            const delta =
+              e.key === 'ArrowRight' || e.key === 'ArrowDown' ? stepM : -stepM;
+            const nextOff = clampOpeningOffset(op.offsetM, delta, op.widthM, wallLen);
+            updateOpening(op.id, { offsetM: nextOff }, recordHistory);
+            showToast(`Slid opening → ${formatLength(nextOff, project.units.length)}`);
+          }
+        } else if (selectedWallId) {
+          const w = activeFloor.walls.find((x) => x.id === selectedWallId);
+          if (w && !w.locked) {
+            if (selectedWallEndpoint === 'start') {
+              const ns = { x: w.start.x + dx, y: w.start.y + dz };
+              updateWall(w.id, { start: ns }, recordHistory);
+              showToast(
+                `Start endpoint → (${formatLength(ns.x, project.units.length)}, ${formatLength(
+                  ns.y,
+                  project.units.length
+                )})`
+              );
+            } else if (selectedWallEndpoint === 'end') {
+              const ne = { x: w.end.x + dx, y: w.end.y + dz };
+              updateWall(w.id, { end: ne }, recordHistory);
+              showToast(
+                `End endpoint → (${formatLength(ne.x, project.units.length)}, ${formatLength(
+                  ne.y,
+                  project.units.length
+                )})`
+              );
+            } else {
+              updateWall(
+                w.id,
+                {
+                  start: { x: w.start.x + dx, y: w.start.y + dz },
+                  end: { x: w.end.x + dx, y: w.end.y + dz },
+                },
+                recordHistory
+              );
+              showToast(`Moved wall ${formatLength(stepM, project.units.length)}`);
+            }
+          }
+        } else if (selectedRoomId) {
+          const r = activeFloor.rooms.find((x) => x.id === selectedRoomId);
+          if (r && !r.locked) {
+            if (selectedRoomVertexIdx !== null && r.vertices[selectedRoomVertexIdx]) {
+              const nextVerts = r.vertices.map((v, idx) =>
+                idx === selectedRoomVertexIdx ? { x: v.x + dx, y: v.y + dz } : v
+              );
+              updateRoomVertices(r.id, nextVerts, recordHistory);
+              const nv = nextVerts[selectedRoomVertexIdx];
+              showToast(
+                `Corner ${selectedRoomVertexIdx + 1} → (${formatLength(
+                  nv.x,
+                  project.units.length
+                )}, ${formatLength(nv.y, project.units.length)})`
+              );
+            } else {
+              const nextVerts = r.vertices.map((v) => ({ x: v.x + dx, y: v.y + dz }));
+              updateRoomVertices(r.id, nextVerts, recordHistory);
+              showToast(`Moved room ${formatLength(stepM, project.units.length)}`);
+            }
+          }
+        }
+        return;
+      }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -156,6 +282,8 @@ export function App() {
         setSelectedOpeningId(null);
         setSelectedStairId(null);
         setSelectedFurnitureId(null);
+        setSelectedWallEndpoint(null);
+        setSelectedRoomVertexIdx(null);
         return;
       }
       if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -259,8 +387,15 @@ export function App() {
     duplicateOpening,
     duplicateStair,
     duplicateWall,
+    updateWall,
+    updateOpening,
+    updateRoomVertices,
     updateFurniture,
     updateStair,
+    view3DOptions.walkMode,
+    project.units.length,
+    selectedWallEndpoint,
+    selectedRoomVertexIdx,
   ]);
 
   const exitToOutside = () => {
@@ -455,6 +590,10 @@ export function App() {
                   setSelectedStairId={setSelectedStairId}
                   selectedFurnitureId={selectedFurnitureId}
                   setSelectedFurnitureId={setSelectedFurnitureId}
+                  selectedWallEndpoint={selectedWallEndpoint}
+                  setSelectedWallEndpoint={setSelectedWallEndpoint}
+                  selectedRoomVertexIdx={selectedRoomVertexIdx}
+                  setSelectedRoomVertexIdx={setSelectedRoomVertexIdx}
                   onOpenContextMenu={setContextMenuTarget}
                 />
               </Suspense>

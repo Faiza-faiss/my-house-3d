@@ -13,7 +13,7 @@ import type {
   StairStepDesign,
 } from '../types/house';
 import { distance2D, polygonAreaSqM } from '../utils/geometry';
-import { formatArea } from '../utils/units';
+import { formatArea, formatLength } from '../utils/units';
 import { LengthInput } from './LengthInput';
 
 interface RoomsRightInspectorProps {
@@ -130,6 +130,12 @@ export function RoomsRightInspector({
             maxM={100}
             onChangeM={resizeSelectedWall}
           />
+          <div className="muted-text" style={{ fontSize: 11.5 }}>
+            Start: ({formatLength(selectedWall.start.x, units.length)},{' '}
+            {formatLength(selectedWall.start.y, units.length)}) • End: (
+            {formatLength(selectedWall.end.x, units.length)},{' '}
+            {formatLength(selectedWall.end.y, units.length)})
+          </div>
           <div className="segmented-control">
             <button
               type="button"
@@ -224,6 +230,10 @@ export function RoomsRightInspector({
           <div className="room-list-item">
             <span className="room-item-name">Computed Area</span>
             <strong>{formatArea(polygonAreaSqM(selectedRoom.vertices), units.area)}</strong>
+          </div>
+          <div className="muted-text" style={{ fontSize: 11.5 }}>
+            Tip: Use Arrow keys to move room or click a green corner vertex to move just that
+            corner (Shift = 10×, Ctrl = 0.1×).
           </div>
           <div className="label-row" style={{ fontSize: 12 }}>
             <span>Floor Color</span>

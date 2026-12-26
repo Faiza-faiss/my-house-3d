@@ -24,6 +24,10 @@ interface RoomsEditor2DProps {
   setSelectedStairId: (id: string | null) => void;
   selectedFurnitureId?: string | null;
   setSelectedFurnitureId?: (id: string | null) => void;
+  selectedWallEndpoint?: 'start' | 'end' | null;
+  setSelectedWallEndpoint?: (ep: 'start' | 'end' | null) => void;
+  selectedRoomVertexIdx?: number | null;
+  setSelectedRoomVertexIdx?: (idx: number | null) => void;
   onOpenContextMenu?: (target: ContextTarget) => void;
 }
 
@@ -41,6 +45,10 @@ export function RoomsEditor2D({
   setSelectedStairId,
   selectedFurnitureId,
   setSelectedFurnitureId,
+  selectedWallEndpoint,
+  setSelectedWallEndpoint,
+  selectedRoomVertexIdx,
+  setSelectedRoomVertexIdx,
   onOpenContextMenu,
 }: RoomsEditor2DProps) {
   const {
@@ -52,6 +60,7 @@ export function RoomsEditor2D({
     addStair,
     updateStair,
     updateFurniture,
+    updateRoomVertices,
     pushHistory,
   } = useHouseStore();
   const floor = project.floors[project.activeFloorIndex] ?? project.floors[0];
@@ -141,6 +150,8 @@ export function RoomsEditor2D({
         setSelectedOpeningId(null);
         setSelectedStairId(null);
         setSelectedFurnitureId?.(null);
+        setSelectedWallEndpoint?.(null);
+        setSelectedRoomVertexIdx?.(null);
         const pos = stage.getPointerPosition();
         if (pos) {
           setIsPanning(true);
@@ -798,17 +809,25 @@ export function RoomsEditor2D({
             <>
               {(['start', 'end'] as const).map((endKey) => {
                 const pt = toPx(selectedWall[endKey]);
+                const isEpSel = selectedWallEndpoint === endKey;
                 return (
                   <Circle
                     key={endKey}
                     x={pt.x}
                     y={pt.y}
-                    radius={8}
-                    fill="#ffffff"
+                    radius={isEpSel ? 9 : 7}
+                    fill={isEpSel ? '#2563eb' : '#ffffff'}
                     stroke="#2563eb"
                     strokeWidth={3}
                     draggable
-                    onDragStart={() => pushHistory()}
+                    onClick={(ev) => {
+                      ev.cancelBubble = true;
+                      setSelectedWallEndpoint?.(isEpSel ? null : endKey);
+                    }}
+                    onDragStart={() => {
+                      setSelectedWallEndpoint?.(endKey);
+                      pushHistory();
+                    }}
                     onDragMove={(ev) => {
                       const raw = stageToMeters(ev.target.x(), ev.target.y());
                       const other = floor.walls.filter((w) => w.id !== selectedWall.id);
@@ -820,6 +839,46 @@ export function RoomsEditor2D({
               })}
             </>
           )}
+
+          {/* Draggable Vertex Handles for Selected Room */}
+          {tool === 'select' &&
+            selectedRoomId &&
+            (() => {
+              const selRoom = floor.rooms.find((r) => r.id === selectedRoomId);
+              if (!selRoom || selRoom.locked) return null;
+              return selRoom.vertices.map((v, vIdx) => {
+                const pt = toPx(v);
+                const isVSel = selectedRoomVertexIdx === vIdx;
+                return (
+                  <Circle
+                    key={`rv-${vIdx}`}
+                    x={pt.x}
+                    y={pt.y}
+                    radius={isVSel ? 9 : 7}
+                    fill={isVSel ? '#059669' : '#ffffff'}
+                    stroke="#059669"
+                    strokeWidth={2.5}
+                    draggable
+                    onClick={(ev) => {
+                      ev.cancelBubble = true;
+                      setSelectedRoomVertexIdx?.(isVSel ? null : vIdx);
+                    }}
+                    onDragStart={() => {
+                      setSelectedRoomVertexIdx?.(vIdx);
+                      pushHistory();
+                    }}
+                    onDragMove={(ev) => {
+                      const raw = stageToMeters(ev.target.x(), ev.target.y());
+                      const snapped = snapPoint(raw, floor.walls, plotVertices, gridSizeM, snapEnabled, 0.35);
+                      const nextVerts = selRoom.vertices.map((vert, idx) =>
+                        idx === vIdx ? snapped.point : vert
+                      );
+                      updateRoomVertices(selRoom.id, nextVerts, false);
+                    }}
+                  />
+                );
+              });
+            })()}
 
           {/* Live Drawing Previews */}
           {tool === 'rect_room' && drawStart && cursorM && (

@@ -144,6 +144,7 @@ interface HouseStoreState {
   updateWall: (wallId: string, patch: Partial<Wall>, recordHistory?: boolean) => void;
   deleteWall: (wallId: string) => void;
   renameRoom: (roomId: string, name: string) => void;
+  updateRoomVertices: (roomId: string, vertices: Point2D[], recordHistory?: boolean) => void;
   deleteRoom: (roomId: string) => void;
   copyFloorAbove: () => void;
 
@@ -573,6 +574,8 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
   updateWall: (wallId, patch, recordHistory = false) =>
     set((s) => {
       const floorIdx = s.project.activeFloorIndex;
+      const target = s.project.floors[floorIdx]?.walls.find((w) => w.id === wallId);
+      if (target?.locked) return s;
       const nextFloors = s.project.floors.map((f, i) =>
         i === floorIdx
           ? {
@@ -633,6 +636,32 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
       return {
         undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
         redoStack: [],
+        project: {
+          ...s.project,
+          floors: nextFloors,
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  updateRoomVertices: (roomId, vertices, recordHistory = false) =>
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      const target = s.project.floors[floorIdx]?.rooms.find((r) => r.id === roomId);
+      if (!target || target.locked) return s;
+      const nextFloors = s.project.floors.map((f, i) =>
+        i === floorIdx
+          ? {
+              ...f,
+              rooms: f.rooms.map((r) => (r.id === roomId ? { ...r, vertices } : r)),
+            }
+          : f
+      );
+      return {
+        undoStack: recordHistory
+          ? [...s.undoStack.slice(-29), cloneFloors(s.project.floors)]
+          : s.undoStack,
+        redoStack: recordHistory ? [] : s.redoStack,
         project: {
           ...s.project,
           floors: nextFloors,
@@ -784,6 +813,8 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
   updateOpening: (openingId, patch, recordHistory = false) =>
     set((s) => {
       const floorIdx = s.project.activeFloorIndex;
+      const target = s.project.floors[floorIdx]?.openings.find((o) => o.id === openingId);
+      if (target?.locked) return s;
       return {
         undoStack: recordHistory
           ? [...s.undoStack.slice(-29), cloneFloors(s.project.floors)]
@@ -855,6 +886,8 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
   updateStair: (stairId, patch, recordHistory = false) =>
     set((s) => {
       const floorIdx = s.project.activeFloorIndex;
+      const target = s.project.floors[floorIdx]?.stairs.find((st) => st.id === stairId);
+      if (target?.locked) return s;
       return {
         undoStack: recordHistory
           ? [...s.undoStack.slice(-29), cloneFloors(s.project.floors)]
@@ -959,6 +992,8 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
   updateFurniture: (id, patch, recordHistory = false) =>
     set((s) => {
       const floorIdx = s.project.activeFloorIndex;
+      const target = s.project.floors[floorIdx]?.furniture.find((item) => item.id === id);
+      if (target?.locked && patch.locked === undefined && patch.hidden === undefined) return s;
       return {
         undoStack: recordHistory
           ? [...s.undoStack.slice(-29), cloneFloors(s.project.floors)]
