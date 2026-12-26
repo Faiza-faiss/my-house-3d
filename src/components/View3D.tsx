@@ -248,15 +248,17 @@ const Floor3D = memo(function Floor3D({
 }) {
   const slabGeos = useMemo(
     () =>
-      floor.rooms.map((r) => ({
-        id: r.id,
-        name: r.name,
-        areaSqM: polygonAreaSqM(r.vertices),
-        color: r.floorColor || '#e2e8f0',
-        ceilingColor: r.ceilingColor || '#ffffff',
-        geo: createPolygonGeometry(r.vertices, 0.12),
-        center: getBoundingBox(r.vertices),
-      })),
+      floor.rooms
+        .filter((r) => !r.hidden)
+        .map((r) => ({
+          id: r.id,
+          name: r.name,
+          areaSqM: polygonAreaSqM(r.vertices),
+          color: r.floorColor || '#e2e8f0',
+          ceilingColor: r.ceilingColor || '#ffffff',
+          geo: createPolygonGeometry(r.vertices, 0.12),
+          center: getBoundingBox(r.vertices),
+        })),
     [floor.rooms]
   );
 
@@ -332,21 +334,25 @@ const Floor3D = memo(function Floor3D({
         );
       })}
 
-      {floor.walls.map((w) => (
-        <WallWithOpenings3D
-          key={w.id}
-          wall={w}
-          openings={floor.openings.filter((o) => o.wallId === w.id)}
-          baseY={baseY}
-          heightM={floor.heightM}
-          plotCenter={plotCenter}
-          cutawayNearWalls={cutawayNearWalls}
-        />
-      ))}
+      {floor.walls
+        .filter((w) => !w.hidden)
+        .map((w) => (
+          <WallWithOpenings3D
+            key={w.id}
+            wall={w}
+            openings={floor.openings.filter((o) => o.wallId === w.id && !o.hidden)}
+            baseY={baseY}
+            heightM={floor.heightM}
+            plotCenter={plotCenter}
+            cutawayNearWalls={cutawayNearWalls}
+          />
+        ))}
 
-      {floor.stairs.map((s) => (
-        <StaircaseModel3D key={s.id} stair={s} baseY={baseY} floorHeightM={floor.heightM} />
-      ))}
+      {floor.stairs
+        .filter((s) => !s.hidden)
+        .map((s) => (
+          <StaircaseModel3D key={s.id} stair={s} baseY={baseY} floorHeightM={floor.heightM} />
+        ))}
 
       {showFurniture &&
         floor.furniture.map((item) => {

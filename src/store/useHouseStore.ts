@@ -207,6 +207,42 @@ interface HouseStoreState {
   duplicateStair: (stairId: string) => string | null;
   copyToClipboard: (kind: 'furniture' | 'stair' | 'wall' | 'opening', id: string) => void;
   pasteFromClipboard: () => { kind: 'furniture' | 'stair' | 'wall' | 'opening'; id: string } | null;
+
+  // Object Explorer (Project Hierarchy)
+  renameObject: (
+    floorIndex: number,
+    kind: 'wall' | 'door' | 'window' | 'opening' | 'room' | 'stair' | 'furniture',
+    id: string,
+    name: string
+  ) => void;
+  toggleObjectHidden: (
+    floorIndex: number,
+    kind: 'wall' | 'door' | 'window' | 'opening' | 'room' | 'stair' | 'furniture',
+    id: string
+  ) => void;
+  toggleCategoryHidden: (
+    floorIndex: number,
+    kind: 'wall' | 'door' | 'window' | 'opening' | 'room' | 'stair' | 'furniture'
+  ) => void;
+  toggleObjectLocked: (
+    floorIndex: number,
+    kind: 'wall' | 'door' | 'window' | 'opening' | 'room' | 'stair' | 'furniture',
+    id: string
+  ) => void;
+  moveObjectToFloor: (
+    fromFloorIdx: number,
+    kind: 'stair' | 'furniture',
+    id: string,
+    toFloorIdx: number
+  ) => void;
+  bulkExplorerAction: (
+    items: Array<{
+      floorIndex: number;
+      kind: 'wall' | 'door' | 'window' | 'opening' | 'room' | 'stair' | 'furniture';
+      id: string;
+    }>,
+    action: 'delete' | 'hide' | 'show' | 'lock' | 'unlock'
+  ) => void;
 }
 
 export const useHouseStore = create<HouseStoreState>((set) => ({
@@ -561,6 +597,8 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
   deleteWall: (wallId) =>
     set((s) => {
       const floorIdx = s.project.activeFloorIndex;
+      const target = s.project.floors[floorIdx]?.walls.find((w) => w.id === wallId);
+      if (target?.locked) return s;
       const nextFloors = s.project.floors.map((f, i) =>
         i === floorIdx
           ? {
@@ -769,6 +807,8 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
   deleteOpening: (openingId) =>
     set((s) => {
       const floorIdx = s.project.activeFloorIndex;
+      const target = s.project.floors[floorIdx]?.openings.find((o) => o.id === openingId);
+      if (target?.locked) return s;
       return {
         undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
         redoStack: [],
@@ -838,6 +878,8 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
   deleteStair: (stairId) =>
     set((s) => {
       const floorIdx = s.project.activeFloorIndex;
+      const target = s.project.floors[floorIdx]?.stairs.find((st) => st.id === stairId);
+      if (target?.locked) return s;
       return {
         undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
         redoStack: [],
@@ -942,6 +984,8 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
   deleteFurniture: (id) =>
     set((s) => {
       const floorIdx = s.project.activeFloorIndex;
+      const target = s.project.floors[floorIdx]?.furniture.find((f) => f.id === id);
+      if (target?.locked) return s;
       return {
         undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
         redoStack: [],
@@ -1386,4 +1430,246 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
     });
     return pasted;
   },
+
+  renameObject: (floorIndex, kind, id, name) =>
+    set((s) => {
+      const trimmed = name.trim();
+      if (!trimmed) return s;
+      const nextFloors = s.project.floors.map((f, idx) => {
+        if (idx !== floorIndex) return f;
+        if (kind === 'wall') {
+          return { ...f, walls: f.walls.map((w) => (w.id === id ? { ...w, name: trimmed } : w)) };
+        }
+        if (kind === 'door' || kind === 'window' || kind === 'opening') {
+          return {
+            ...f,
+            openings: f.openings.map((o) => (o.id === id ? { ...o, name: trimmed } : o)),
+          };
+        }
+        if (kind === 'room') {
+          return { ...f, rooms: f.rooms.map((r) => (r.id === id ? { ...r, name: trimmed } : r)) };
+        }
+        if (kind === 'stair') {
+          return {
+            ...f,
+            stairs: f.stairs.map((st) => (st.id === id ? { ...st, name: trimmed } : st)),
+          };
+        }
+        return {
+          ...f,
+          furniture: f.furniture.map((it) => (it.id === id ? { ...it, name: trimmed } : it)),
+        };
+      });
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: { ...s.project, floors: nextFloors, updatedAt: Date.now() },
+      };
+    }),
+
+  toggleObjectHidden: (floorIndex, kind, id) =>
+    set((s) => {
+      const nextFloors = s.project.floors.map((f, idx) => {
+        if (idx !== floorIndex) return f;
+        if (kind === 'wall') {
+          return {
+            ...f,
+            walls: f.walls.map((w) => (w.id === id ? { ...w, hidden: !w.hidden } : w)),
+          };
+        }
+        if (kind === 'door' || kind === 'window' || kind === 'opening') {
+          return {
+            ...f,
+            openings: f.openings.map((o) => (o.id === id ? { ...o, hidden: !o.hidden } : o)),
+          };
+        }
+        if (kind === 'room') {
+          return {
+            ...f,
+            rooms: f.rooms.map((r) => (r.id === id ? { ...r, hidden: !r.hidden } : r)),
+          };
+        }
+        if (kind === 'stair') {
+          return {
+            ...f,
+            stairs: f.stairs.map((st) => (st.id === id ? { ...st, hidden: !st.hidden } : st)),
+          };
+        }
+        return {
+          ...f,
+          furniture: f.furniture.map((it) => (it.id === id ? { ...it, hidden: !it.hidden } : it)),
+        };
+      });
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: { ...s.project, floors: nextFloors, updatedAt: Date.now() },
+      };
+    }),
+
+  toggleCategoryHidden: (floorIndex, kind) =>
+    set((s) => {
+      const floor = s.project.floors[floorIndex];
+      if (!floor) return s;
+      const nextFloors = s.project.floors.map((f, idx) => {
+        if (idx !== floorIndex) return f;
+        if (kind === 'wall') {
+          const allHidden = f.walls.length > 0 && f.walls.every((w) => w.hidden);
+          return { ...f, walls: f.walls.map((w) => ({ ...w, hidden: !allHidden })) };
+        }
+        if (kind === 'door' || kind === 'window' || kind === 'opening') {
+          const matching = f.openings.filter((o) => o.type === kind);
+          const allHidden = matching.length > 0 && matching.every((o) => o.hidden);
+          return {
+            ...f,
+            openings: f.openings.map((o) =>
+              o.type === kind ? { ...o, hidden: !allHidden } : o
+            ),
+          };
+        }
+        if (kind === 'room') {
+          const allHidden = f.rooms.length > 0 && f.rooms.every((r) => r.hidden);
+          return { ...f, rooms: f.rooms.map((r) => ({ ...r, hidden: !allHidden })) };
+        }
+        if (kind === 'stair') {
+          const allHidden = f.stairs.length > 0 && f.stairs.every((st) => st.hidden);
+          return { ...f, stairs: f.stairs.map((st) => ({ ...st, hidden: !allHidden })) };
+        }
+        const allHidden = f.furniture.length > 0 && f.furniture.every((it) => it.hidden);
+        return { ...f, furniture: f.furniture.map((it) => ({ ...it, hidden: !allHidden })) };
+      });
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: { ...s.project, floors: nextFloors, updatedAt: Date.now() },
+      };
+    }),
+
+  toggleObjectLocked: (floorIndex, kind, id) =>
+    set((s) => {
+      const nextFloors = s.project.floors.map((f, idx) => {
+        if (idx !== floorIndex) return f;
+        if (kind === 'wall') {
+          return {
+            ...f,
+            walls: f.walls.map((w) => (w.id === id ? { ...w, locked: !w.locked } : w)),
+          };
+        }
+        if (kind === 'door' || kind === 'window' || kind === 'opening') {
+          return {
+            ...f,
+            openings: f.openings.map((o) => (o.id === id ? { ...o, locked: !o.locked } : o)),
+          };
+        }
+        if (kind === 'room') {
+          return {
+            ...f,
+            rooms: f.rooms.map((r) => (r.id === id ? { ...r, locked: !r.locked } : r)),
+          };
+        }
+        if (kind === 'stair') {
+          return {
+            ...f,
+            stairs: f.stairs.map((st) => (st.id === id ? { ...st, locked: !st.locked } : st)),
+          };
+        }
+        return {
+          ...f,
+          furniture: f.furniture.map((it) => (it.id === id ? { ...it, locked: !it.locked } : it)),
+        };
+      });
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: { ...s.project, floors: nextFloors, updatedAt: Date.now() },
+      };
+    }),
+
+  moveObjectToFloor: (fromFloorIdx, kind, id, toFloorIdx) =>
+    set((s) => {
+      if (fromFloorIdx === toFloorIdx) return s;
+      const fromFloor = s.project.floors[fromFloorIdx];
+      const toFloor = s.project.floors[toFloorIdx];
+      if (!fromFloor || !toFloor) return s;
+
+      const nextFloors = cloneFloors(s.project.floors);
+      if (kind === 'furniture') {
+        const item = nextFloors[fromFloorIdx].furniture.find((f) => f.id === id);
+        if (!item || item.locked) return s;
+        nextFloors[fromFloorIdx].furniture = nextFloors[fromFloorIdx].furniture.filter(
+          (f) => f.id !== id
+        );
+        nextFloors[toFloorIdx].furniture.push(item);
+      } else {
+        const st = nextFloors[fromFloorIdx].stairs.find((x) => x.id === id);
+        if (!st || st.locked) return s;
+        nextFloors[fromFloorIdx].stairs = nextFloors[fromFloorIdx].stairs.filter(
+          (x) => x.id !== id
+        );
+        nextFloors[toFloorIdx].stairs.push(st);
+      }
+
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: nextFloors,
+          activeFloorIndex: toFloorIdx,
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  bulkExplorerAction: (items, action) =>
+    set((s) => {
+      if (items.length === 0) return s;
+      const nextFloors = cloneFloors(s.project.floors);
+
+      for (const entry of items) {
+        const f = nextFloors[entry.floorIndex];
+        if (!f) continue;
+        if (action === 'delete') {
+          if (entry.kind === 'wall') {
+            const w = f.walls.find((x) => x.id === entry.id);
+            if (w && !w.locked) {
+              f.walls = f.walls.filter((x) => x.id !== entry.id);
+              f.openings = f.openings.filter((o) => o.wallId !== entry.id);
+            }
+          } else if (entry.kind === 'door' || entry.kind === 'window' || entry.kind === 'opening') {
+            const op = f.openings.find((x) => x.id === entry.id);
+            if (op && !op.locked) f.openings = f.openings.filter((x) => x.id !== entry.id);
+          } else if (entry.kind === 'room') {
+            const r = f.rooms.find((x) => x.id === entry.id);
+            if (r && !r.locked) f.rooms = f.rooms.filter((x) => x.id !== entry.id);
+          } else if (entry.kind === 'stair') {
+            const st = f.stairs.find((x) => x.id === entry.id);
+            if (st && !st.locked) f.stairs = f.stairs.filter((x) => x.id !== entry.id);
+          } else if (entry.kind === 'furniture') {
+            const it = f.furniture.find((x) => x.id === entry.id);
+            if (it && !it.locked) f.furniture = f.furniture.filter((x) => x.id !== entry.id);
+          }
+        } else {
+          const val = action === 'hide' || action === 'lock';
+          const prop = action === 'hide' || action === 'show' ? 'hidden' : 'locked';
+          if (entry.kind === 'wall') {
+            f.walls = f.walls.map((x) => (x.id === entry.id ? { ...x, [prop]: val } : x));
+          } else if (entry.kind === 'door' || entry.kind === 'window' || entry.kind === 'opening') {
+            f.openings = f.openings.map((x) => (x.id === entry.id ? { ...x, [prop]: val } : x));
+          } else if (entry.kind === 'room') {
+            f.rooms = f.rooms.map((x) => (x.id === entry.id ? { ...x, [prop]: val } : x));
+          } else if (entry.kind === 'stair') {
+            f.stairs = f.stairs.map((x) => (x.id === entry.id ? { ...x, [prop]: val } : x));
+          } else if (entry.kind === 'furniture') {
+            f.furniture = f.furniture.map((x) => (x.id === entry.id ? { ...x, [prop]: val } : x));
+          }
+        }
+      }
+
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: { ...s.project, floors: nextFloors, updatedAt: Date.now() },
+      };
+    }),
 }));

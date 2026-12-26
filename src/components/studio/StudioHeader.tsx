@@ -4,6 +4,7 @@ import {
   FolderOpen,
   HelpCircle,
   Home,
+  ListTree,
   Moon,
   Redo2,
   Sparkles,
@@ -16,6 +17,8 @@ import { AREA_UNIT_LABELS, LENGTH_UNIT_LABELS } from '../../utils/units';
 
 interface StudioHeaderProps {
   saveStatus: 'saved' | 'saving';
+  explorerOpen: boolean;
+  onToggleExplorer: () => void;
   onOpenProjects: () => void;
   onLoadSample: () => void;
   onQuickExport: () => void;
@@ -23,6 +26,8 @@ interface StudioHeaderProps {
 
 export function StudioHeader({
   saveStatus,
+  explorerOpen,
+  onToggleExplorer,
   onOpenProjects,
   onLoadSample,
   onQuickExport,
@@ -84,6 +89,15 @@ export function StudioHeader({
         </button>
 
         <div className="divider-v" />
+
+        <button
+          type="button"
+          className={`btn-secondary icon-text-btn sample-btn ${explorerOpen ? 'btn-active-outline' : ''}`}
+          onClick={onToggleExplorer}
+          title="Open Object Explorer (Project Hierarchy)"
+        >
+          <ListTree size={14} /> Explorer
+        </button>
 
         <button
           type="button"

@@ -43,12 +43,15 @@ export interface PlotConfig {
 
 export interface Wall {
   id: string;
+  name?: string;
   start: Point2D;
   end: Point2D;
   thicknessM: number;
   isOuter: boolean;
   paintColor: string;
   materialId: string;
+  hidden?: boolean;
+  locked?: boolean;
 }
 
 export interface Room {
@@ -58,10 +61,13 @@ export interface Room {
   floorColor: string;
   floorMaterialId: string;
   ceilingColor: string;
+  hidden?: boolean;
+  locked?: boolean;
 }
 
 export interface Opening {
   id: string;
+  name?: string;
   wallId: string;
   type: 'door' | 'window' | 'opening';
   offsetM: number;
@@ -70,6 +76,8 @@ export interface Opening {
   sillHeightM: number;
   swing: 'left' | 'right' | 'none';
   styleVariant?: string;
+  hidden?: boolean;
+  locked?: boolean;
 }
 
 export type StairCategory =
@@ -139,6 +147,8 @@ export interface Stair {
   railingStyle?: StairRailingStyle;
   stepDesign?: StairStepDesign;
   variant?: string;
+  hidden?: boolean;
+  locked?: boolean;
 }
 
 export type FurnitureCategory =

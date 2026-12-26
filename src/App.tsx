@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, LayoutGrid } from 'lucide-react';
 import { ContextMenu, type ContextTarget } from './components/ContextMenu';
+import { ObjectExplorerPanel, type ExplorerKind } from './components/explorer/ObjectExplorerPanel';
 import { PlotPreview2D } from './components/PlotPreview2D';
 import { PlotRightInspector } from './components/PlotRightInspector';
 import { PlotSetup } from './components/PlotSetup';
@@ -45,6 +46,7 @@ export function App() {
     setActiveStep,
     theme,
     loadSampleHouse,
+    setActiveFloor,
     undo,
     redo,
     addStair,
@@ -97,6 +99,7 @@ export function App() {
   const [resetCamSignal, setResetCamSignal] = useState(0);
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null);
   const [contextMenuTarget, setContextMenuTarget] = useState<ContextTarget | null>(null);
+  const [explorerOpen, setExplorerOpen] = useState(false);
   const [visualGridOpen, setVisualGridOpen] = useState(false);
   const [projectsModalOpen, setProjectsModalOpen] = useState(false);
   const toastTimerRef = useRef<number | null>(null);
@@ -295,11 +298,33 @@ export function App() {
             : 'Smart Assistant';
 
   const is3DStep = activeStep === 'view3d' || activeStep === 'furnish' || activeStep === 'interior';
+  const activeSelectedId =
+    selectedFurnitureId ?? selectedOpeningId ?? selectedStairId ?? selectedWallId ?? selectedRoomId;
+
+  const handleSelectFromExplorer = (floorIndex: number, kind: ExplorerKind, id: string) => {
+    setActiveFloor(floorIndex);
+    setSelectedWallId(kind === 'wall' ? id : null);
+    setSelectedRoomId(kind === 'room' ? id : null);
+    setSelectedOpeningId(
+      kind === 'door' || kind === 'window' || kind === 'opening' ? id : null
+    );
+    setSelectedStairId(kind === 'stair' ? id : null);
+    setSelectedFurnitureId(kind === 'furniture' ? id : null);
+    setRightOpen(true);
+
+    if (kind === 'furniture' && activeStep !== 'rooms' && activeStep !== 'view3d' && activeStep !== 'furnish') {
+      setActiveStep('furnish');
+    } else if (kind !== 'furniture' && (activeStep === 'plot' || activeStep === 'export')) {
+      setActiveStep('rooms');
+    }
+  };
 
   return (
     <div className={`app-shell theme-${theme}`}>
       <StudioHeader
         saveStatus={saveStatus}
+        explorerOpen={explorerOpen}
+        onToggleExplorer={() => setExplorerOpen((v) => !v)}
         onOpenProjects={() => setProjectsModalOpen(true)}
         onLoadSample={() => {
           loadSampleHouse();
@@ -324,6 +349,13 @@ export function App() {
         </main>
       ) : (
         <main className="studio-workspace">
+          <ObjectExplorerPanel
+            open={explorerOpen}
+            onClose={() => setExplorerOpen(false)}
+            selectedId={activeSelectedId}
+            onSelectObject={handleSelectFromExplorer}
+            onToast={showToast}
+          />
           {/* Left Sidebar */}
           <aside className={`studio-sidebar left ${leftOpen ? '' : 'collapsed'}`}>
             <div className="sidebar-header">

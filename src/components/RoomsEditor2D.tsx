@@ -451,6 +451,7 @@ export function RoomsEditor2D({
         {/* Rooms & Walls */}
         <Layer>
           {floor.rooms.map((room) => {
+            if (room.hidden) return null;
             const pts = room.vertices.flatMap((v) => [v.x * ppm + pan.x, v.y * ppm + pan.y]);
             const box = getBoundingBox(room.vertices);
             const cx = (box.minX + box.width / 2) * ppm + pan.x;
@@ -507,6 +508,7 @@ export function RoomsEditor2D({
 
           {/* Stairs in 2D */}
           {floor.stairs.map((st) => {
+            if (st.hidden) return null;
             const cx = st.position.x * ppm + pan.x;
             const cy = st.position.y * ppm + pan.y;
             const wPx = st.widthM * ppm;
@@ -518,7 +520,7 @@ export function RoomsEditor2D({
                 x={cx}
                 y={cy}
                 rotation={st.rotationDeg}
-                draggable={tool === 'select'}
+                draggable={tool === 'select' && !st.locked}
                 onDragStart={() => pushHistory()}
                 onDragEnd={(ev) => {
                   const pt = stageToMeters(ev.target.x(), ev.target.y());
@@ -665,6 +667,7 @@ export function RoomsEditor2D({
           })}
 
           {floor.walls.map((wall) => {
+            if (wall.hidden) return null;
             const s = toPx(wall.start);
             const e = toPx(wall.end);
             const isSel = wall.id === selectedWallId;
@@ -710,6 +713,7 @@ export function RoomsEditor2D({
                   }}
                 />
                 {wallOpenings.map((op) => {
+                  if (op.hidden) return null;
                   const ox1 = (wall.start.x + dx * op.offsetM) * ppm + pan.x;
                   const oy1 = (wall.start.y + dy * op.offsetM) * ppm + pan.y;
                   const ox2 = (wall.start.x + dx * (op.offsetM + op.widthM)) * ppm + pan.x;
@@ -790,7 +794,7 @@ export function RoomsEditor2D({
           })}
 
           {/* Draggable Endpoint Handles for Selected Wall */}
-          {tool === 'select' && selectedWall && (
+          {tool === 'select' && selectedWall && !selectedWall.locked && (
             <>
               {(['start', 'end'] as const).map((endKey) => {
                 const pt = toPx(selectedWall[endKey]);
