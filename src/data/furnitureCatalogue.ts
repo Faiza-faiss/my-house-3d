@@ -48,7 +48,7 @@ export const FURNITURE_CATEGORIES: Array<{
   { id: 'kitchen', label: 'Kitchen Furniture', indoor: true, outdoor: false },
   { id: 'study', label: 'Study / Home Office', indoor: true, outdoor: false },
   { id: 'pooja', label: 'Prayer Room (Pooja)', indoor: true, outdoor: false },
-  { id: 'bathroom', label: 'Bathroom', indoor: true, outdoor: false },
+  { id: 'bathroom', label: 'Bathroom & Washroom', indoor: true, outdoor: false },
   { id: 'balcony', label: 'Balcony / Terrace', indoor: false, outdoor: true },
   { id: 'foyer', label: 'Entrance / Foyer', indoor: true, outdoor: false },
   { id: 'laundry', label: 'Laundry / Utility', indoor: true, outdoor: false },
@@ -78,6 +78,8 @@ function def(
     recommended?: boolean;
     price?: number;
     secondaryColor?: string;
+    defaultElevationM?: number;
+    wallMounted?: boolean;
     tags?: string[];
   } = {}
 ): FurnitureCatalogItem {
@@ -99,6 +101,8 @@ function def(
     defaultColor: color,
     secondaryColor: opts.secondaryColor ?? '#d6d3d1',
     availableColors: DEFAULT_COLORS,
+    defaultElevationM: opts.defaultElevationM,
+    wallMounted: opts.wallMounted,
     popular: opts.popular,
     recommended: opts.recommended,
     estimatedPrice: opts.price,
@@ -311,20 +315,59 @@ export const FURNITURE_CATALOGUE: FurnitureCatalogItem[] = [
   def('pooja', 'Storage', 'Small cupboard', 'cabinet', 0.65, 0.4, 1.1, 'wood', '#92400e', { price: 185 }),
   def('pooja', 'Tables', 'Decorative console', 'console', 0.95, 0.36, 0.8, 'wood', '#78350f', { price: 210 }),
 
-  // 9. BATHROOM
-  def('bathroom', 'Vanity', 'Bathroom vanity cabinet', 'vanity', 0.9, 0.48, 0.82, 'matte', '#f8fafc', { popular: true, recommended: true, price: 380 }),
-  def('bathroom', 'Vanity', 'Washbasin storage cabinet', 'vanity', 0.75, 0.45, 0.82, 'glossy', '#e2e8f0', { price: 310 }),
-  def('bathroom', 'Mirrors & Cabinets', 'Mirror cabinet', 'mirror', 0.7, 0.16, 0.75, 'glass', '#cbd5e1', { recommended: true, price: 180 }),
-  def('bathroom', 'Mirrors & Cabinets', 'Medicine cabinet', 'cabinet', 0.5, 0.16, 0.65, 'matte', '#f8fafc', { price: 120 }),
-  def('bathroom', 'Storage', 'Linen cabinet', 'cabinet', 0.45, 0.38, 1.65, 'matte', '#f8fafc', { price: 240 }),
-  def('bathroom', 'Storage', 'Tall storage unit', 'cabinet', 0.4, 0.35, 1.8, 'wood', '#92400e', { price: 230 }),
-  def('bathroom', 'Storage', 'Laundry hamper', 'basket', 0.42, 0.36, 0.6, 'fabric', '#94a3b8', { price: 45 }),
-  def('bathroom', 'Storage', 'Bathroom wall shelves', 'shelf', 0.6, 0.18, 0.22, 'glass', '#cbd5e1', { price: 55 }),
-  def('bathroom', 'Storage', 'Corner storage rack', 'shelf', 0.32, 0.32, 1.2, 'metal', '#94a3b8', { price: 65 }),
-  def('bathroom', 'Vanity', 'Under-sink cabinet', 'vanity', 0.65, 0.42, 0.68, 'matte', '#e2e8f0', { price: 195 }),
-  def('bathroom', 'Seating', 'Bathroom stool', 'stool', 0.36, 0.36, 0.42, 'wood', '#92400e', { price: 60 }),
-  def('bathroom', 'Storage', 'Utility cabinet', 'cabinet', 0.55, 0.35, 1.3, 'matte', '#f8fafc', { price: 185 }),
-  def('bathroom', 'Storage', 'Towel storage cabinet', 'cabinet', 0.45, 0.35, 1.4, 'wood', '#e2e8f0', { price: 190 }),
+  // 9. BATHROOM & WASHROOM
+  // Fixtures
+  def('bathroom', 'Fixtures', 'Western toilet', 'toilet_western', 0.42, 0.68, 0.78, 'glossy', '#f8fafc', { popular: true, recommended: true, price: 240, tags: ['wc', 'commode'] }),
+  def('bathroom', 'Fixtures', 'Wall-mounted toilet', 'toilet_wall', 0.38, 0.56, 0.42, 'glossy', '#f8fafc', { defaultElevationM: 0.14, wallMounted: true, recommended: true, price: 340, tags: ['wc', 'floating toilet'] }),
+  def('bathroom', 'Fixtures', 'Indian-style toilet', 'toilet_indian', 0.48, 0.62, 0.12, 'glossy', '#f8fafc', { styles: ['Traditional Indian', 'Minimalist'], price: 140, tags: ['squat toilet', 'orissa pan'] }),
+  def('bathroom', 'Fixtures', 'Wash basin', 'wash_basin', 0.55, 0.44, 0.85, 'glossy', '#f8fafc', { popular: true, recommended: true, price: 160, tags: ['sink'] }),
+  def('bathroom', 'Fixtures', 'Pedestal sink', 'pedestal_sink', 0.58, 0.46, 0.85, 'glossy', '#f8fafc', { styles: ['Classic', 'Modern'], price: 210, tags: ['wash basin'] }),
+  def('bathroom', 'Fixtures', 'Countertop wash basin', 'countertop_basin', 0.52, 0.42, 0.18, 'glossy', '#f8fafc', { defaultElevationM: 0.82, styles: ['Modern', 'Luxury'], price: 195, tags: ['vessel sink'] }),
+  def('bathroom', 'Fixtures', 'Wall-mounted wash basin', 'wall_basin', 0.5, 0.4, 0.24, 'glossy', '#f8fafc', { defaultElevationM: 0.65, wallMounted: true, price: 155, tags: ['floating sink'] }),
+  def('bathroom', 'Fixtures', 'Urinal', 'urinal', 0.36, 0.34, 0.64, 'glossy', '#f8fafc', { defaultElevationM: 0.65, wallMounted: true, price: 220 }),
+
+  // Showers & Tubs
+  def('bathroom', 'Showers & Tubs', 'Standard shower', 'shower_standard', 0.9, 0.9, 2.1, 'metal', '#cbd5e1', { popular: true, recommended: true, price: 260 }),
+  def('bathroom', 'Showers & Tubs', 'Rain shower', 'shower_rain', 0.95, 0.95, 2.2, 'metal', '#94a3b8', { styles: ['Modern', 'Luxury'], popular: true, price: 390 }),
+  def('bathroom', 'Showers & Tubs', 'Wall-mounted shower', 'shower_wall', 0.32, 0.42, 0.95, 'metal', '#cbd5e1', { defaultElevationM: 1.15, wallMounted: true, price: 180 }),
+  def('bathroom', 'Showers & Tubs', 'Handheld shower', 'shower_handheld', 0.24, 0.22, 0.85, 'metal', '#cbd5e1', { defaultElevationM: 1.05, wallMounted: true, price: 120 }),
+  def('bathroom', 'Showers & Tubs', 'Shower panel', 'shower_panel', 0.26, 0.14, 1.5, 'metal', '#334155', { defaultElevationM: 0.7, wallMounted: true, styles: ['Modern', 'Luxury'], price: 420 }),
+  def('bathroom', 'Showers & Tubs', 'Shower enclosure', 'shower_enclosure', 1.0, 1.0, 2.05, 'glass', '#bae6fd', { recommended: true, price: 580 }),
+  def('bathroom', 'Showers & Tubs', 'Glass shower cubicle', 'shower_cubicle', 1.05, 1.05, 2.1, 'glass', '#e0f2fe', { styles: ['Modern', 'Minimalist', 'Luxury'], popular: true, price: 690 }),
+  def('bathroom', 'Showers & Tubs', 'Walk-in shower', 'shower_walkin', 1.4, 0.95, 2.1, 'glass', '#bae6fd', { styles: ['Modern', 'Luxury', 'Minimalist'], price: 780 }),
+  def('bathroom', 'Showers & Tubs', 'Shower tray', 'shower_tray', 0.95, 0.95, 0.08, 'matte', '#f8fafc', { price: 165 }),
+  def('bathroom', 'Showers & Tubs', 'Bathtub', 'bathtub', 1.7, 0.78, 0.58, 'glossy', '#f8fafc', { popular: true, recommended: true, price: 650 }),
+  def('bathroom', 'Showers & Tubs', 'Jacuzzi-style bathtub', 'jacuzzi', 1.85, 1.15, 0.64, 'glossy', '#f8fafc', { styles: ['Luxury', 'Modern'], price: 1650 }),
+
+  // Vanities, Mirrors & Storage
+  def('bathroom', 'Vanities & Mirrors', 'Bathroom vanity unit', 'vanity', 0.95, 0.48, 0.84, 'matte', '#f8fafc', { popular: true, recommended: true, price: 410 }),
+  def('bathroom', 'Vanities & Mirrors', 'Bathroom vanity cabinet', 'vanity', 0.9, 0.48, 0.82, 'matte', '#f8fafc', { price: 380 }),
+  def('bathroom', 'Vanities & Mirrors', 'Washbasin storage cabinet', 'vanity', 0.75, 0.45, 0.82, 'glossy', '#e2e8f0', { price: 310 }),
+  def('bathroom', 'Vanities & Mirrors', 'Under-sink cabinet', 'vanity', 0.65, 0.42, 0.68, 'matte', '#e2e8f0', { price: 195 }),
+  def('bathroom', 'Vanities & Mirrors', 'Bathroom mirror', 'mirror', 0.75, 0.05, 0.9, 'glass', '#cbd5e1', { defaultElevationM: 1.15, wallMounted: true, recommended: true, price: 110 }),
+  def('bathroom', 'Vanities & Mirrors', 'Mirror cabinet', 'medicine_cabinet', 0.7, 0.16, 0.75, 'glass', '#cbd5e1', { defaultElevationM: 1.15, wallMounted: true, recommended: true, price: 180 }),
+  def('bathroom', 'Vanities & Mirrors', 'Medicine cabinet', 'medicine_cabinet', 0.5, 0.16, 0.65, 'matte', '#f8fafc', { defaultElevationM: 1.2, wallMounted: true, price: 120 }),
+  def('bathroom', 'Vanities & Mirrors', 'Bathroom cabinet', 'cabinet', 0.6, 0.36, 1.45, 'matte', '#f8fafc', { price: 220 }),
+  def('bathroom', 'Vanities & Mirrors', 'Bathroom storage unit', 'cabinet', 0.5, 0.35, 1.6, 'wood', '#92400e', { price: 235 }),
+  def('bathroom', 'Vanities & Mirrors', 'Linen cabinet', 'cabinet', 0.45, 0.38, 1.65, 'matte', '#f8fafc', { price: 240 }),
+  def('bathroom', 'Vanities & Mirrors', 'Tall storage unit', 'cabinet', 0.4, 0.35, 1.8, 'wood', '#92400e', { price: 230 }),
+  def('bathroom', 'Vanities & Mirrors', 'Utility cabinet', 'cabinet', 0.55, 0.35, 1.3, 'matte', '#f8fafc', { price: 185 }),
+  def('bathroom', 'Vanities & Mirrors', 'Towel storage cabinet', 'cabinet', 0.45, 0.35, 1.4, 'wood', '#e2e8f0', { price: 190 }),
+
+  // Accessories
+  def('bathroom', 'Accessories', 'Towel rack', 'towel_rack', 0.65, 0.14, 0.12, 'metal', '#cbd5e1', { defaultElevationM: 1.1, wallMounted: true, recommended: true, price: 45 }),
+  def('bathroom', 'Accessories', 'Towel holder', 'towel_holder', 0.22, 0.1, 0.24, 'metal', '#cbd5e1', { defaultElevationM: 1.05, wallMounted: true, price: 30 }),
+  def('bathroom', 'Accessories', 'Toilet paper holder', 'tp_holder', 0.16, 0.12, 0.12, 'metal', '#cbd5e1', { defaultElevationM: 0.65, wallMounted: true, price: 25 }),
+  def('bathroom', 'Accessories', 'Soap dispenser', 'soap_dispenser', 0.1, 0.1, 0.18, 'metal', '#94a3b8', { defaultElevationM: 0.85, price: 22 }),
+  def('bathroom', 'Accessories', 'Soap dish', 'soap_dish', 0.14, 0.1, 0.05, 'glossy', '#f8fafc', { defaultElevationM: 0.85, price: 18 }),
+  def('bathroom', 'Accessories', 'Toothbrush holder', 'toothbrush_holder', 0.1, 0.1, 0.14, 'glossy', '#e2e8f0', { defaultElevationM: 0.85, price: 18 }),
+  def('bathroom', 'Accessories', 'Bathroom shelf', 'shelf', 0.6, 0.18, 0.22, 'glass', '#cbd5e1', { defaultElevationM: 1.2, wallMounted: true, price: 55 }),
+  def('bathroom', 'Accessories', 'Corner storage rack', 'shelf', 0.32, 0.32, 1.2, 'metal', '#94a3b8', { price: 65 }),
+  def('bathroom', 'Accessories', 'Hooks and hangers', 'hook_rack', 0.42, 0.08, 0.12, 'metal', '#334155', { defaultElevationM: 1.5, wallMounted: true, price: 24 }),
+  def('bathroom', 'Accessories', 'Bathroom bin', 'bathroom_bin', 0.24, 0.24, 0.34, 'metal', '#64748b', { price: 32 }),
+  def('bathroom', 'Accessories', 'Bathroom stool', 'stool', 0.36, 0.36, 0.42, 'wood', '#92400e', { price: 60 }),
+  def('bathroom', 'Accessories', 'Laundry basket', 'basket', 0.42, 0.36, 0.6, 'fabric', '#94a3b8', { price: 45 }),
+  def('bathroom', 'Accessories', 'Bathroom exhaust fan', 'exhaust_fan', 0.3, 0.12, 0.3, 'matte', '#f8fafc', { defaultElevationM: 2.25, wallMounted: true, price: 65 }),
 
   // 10. BALCONY / TERRACE
   def('balcony', 'Seating', 'Outdoor sofa', 'sofa', 1.65, 0.8, 0.78, 'fabric', '#64748b', { recommended: true, price: 490 }),

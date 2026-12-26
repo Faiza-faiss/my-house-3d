@@ -298,7 +298,7 @@ export function TabbedFurnitureInspector({
                   label="Width"
                   valueM={selected.sizeM.width}
                   unit={units.length}
-                  minM={0.2}
+                  minM={0.08}
                   maxM={6}
                   onChangeM={(w) =>
                     updateFurniture(selected.id, { sizeM: { ...selected.sizeM, width: w } }, true)
@@ -309,7 +309,7 @@ export function TabbedFurnitureInspector({
                   label="Depth"
                   valueM={selected.sizeM.depth}
                   unit={units.length}
-                  minM={0.2}
+                  minM={0.08}
                   maxM={6}
                   onChangeM={(d) =>
                     updateFurniture(selected.id, { sizeM: { ...selected.sizeM, depth: d } }, true)
@@ -320,7 +320,7 @@ export function TabbedFurnitureInspector({
                   label="Height"
                   valueM={selected.sizeM.height}
                   unit={units.length}
-                  minM={0.15}
+                  minM={0.04}
                   maxM={3}
                   onChangeM={(h) =>
                     updateFurniture(selected.id, { sizeM: { ...selected.sizeM, height: h } }, true)
@@ -412,6 +412,119 @@ export function TabbedFurnitureInspector({
                   ))}
                 </div>
               </div>
+
+              {(selected.finish === 'glass' ||
+                selected.archetype === 'shower_enclosure' ||
+                selected.archetype === 'shower_cubicle' ||
+                selected.archetype === 'shower_walkin') && (
+                <div className="field-group">
+                  <span className="field-label">
+                    Glass Transparency (
+                    {Math.round(Number(selected.customProps?.glassOpacity ?? 0.32) * 100)}%)
+                  </span>
+                  <input
+                    type="range"
+                    className="range-input"
+                    min={0.15}
+                    max={0.85}
+                    step={0.05}
+                    value={Number(selected.customProps?.glassOpacity ?? 0.32)}
+                    onChange={(e) =>
+                      updateFurniture(
+                        selected.id,
+                        {
+                          customProps: {
+                            ...selected.customProps,
+                            glassOpacity: Number(e.target.value),
+                          },
+                        },
+                        false
+                      )
+                    }
+                  />
+                </div>
+              )}
+
+              {(selected.archetype === 'shower_enclosure' ||
+                selected.archetype === 'shower_cubicle' ||
+                selected.archetype === 'shower_walkin') && (
+                <div className="field-group">
+                  <span className="field-label">Enclosure Style</span>
+                  <select
+                    className="unit-select"
+                    value={String(selected.customProps?.enclosureStyle ?? 'frameless')}
+                    onChange={(e) =>
+                      updateFurniture(
+                        selected.id,
+                        {
+                          customProps: {
+                            ...selected.customProps,
+                            enclosureStyle: e.target.value,
+                          },
+                        },
+                        true
+                      )
+                    }
+                  >
+                    <option value="frameless">Frameless Glass</option>
+                    <option value="framed">Black Framed</option>
+                    <option value="sliding">Sliding Frame</option>
+                  </select>
+                </div>
+              )}
+
+              {(selected.archetype === 'mirror' || selected.archetype === 'medicine_cabinet') && (
+                <div className="field-group">
+                  <span className="field-label">Mirror Shape</span>
+                  <select
+                    className="unit-select"
+                    value={String(selected.customProps?.mirrorShape ?? 'rectangular')}
+                    onChange={(e) =>
+                      updateFurniture(
+                        selected.id,
+                        {
+                          customProps: {
+                            ...selected.customProps,
+                            mirrorShape: e.target.value,
+                          },
+                        },
+                        true
+                      )
+                    }
+                  >
+                    <option value="rectangular">Rectangular</option>
+                    <option value="round">Round</option>
+                    <option value="oval">Oval</option>
+                  </select>
+                </div>
+              )}
+
+              {(selected.archetype === 'vanity' || selected.archetype === 'cabinet') && (
+                <div className="field-group">
+                  <span className="field-label">Cabinet Style</span>
+                  <select
+                    className="unit-select"
+                    value={String(selected.customProps?.cabinetStyle ?? 'modern')}
+                    onChange={(e) =>
+                      updateFurniture(
+                        selected.id,
+                        {
+                          customProps: {
+                            ...selected.customProps,
+                            cabinetStyle: e.target.value,
+                          },
+                        },
+                        true
+                      )
+                    }
+                  >
+                    <option value="modern">Modern Flush</option>
+                    <option value="shaker">Shaker Panel</option>
+                    <option value="floating">Floating Vanity</option>
+                    <option value="louvered">Louvered</option>
+                  </select>
+                </div>
+              )}
             </section>
           )}
         </>

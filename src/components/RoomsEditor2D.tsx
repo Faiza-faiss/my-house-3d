@@ -802,11 +802,76 @@ export function RoomsEditor2D({
                   y={-fd / 2}
                   width={fw}
                   height={fd}
-                  cornerRadius={3}
+                  cornerRadius={
+                    item.archetype === 'bathtub' || item.archetype === 'jacuzzi' ? 8 : 3
+                  }
                   fill={isSel ? 'rgba(37, 99, 235, 0.28)' : 'rgba(100, 116, 139, 0.22)'}
                   stroke={isSel ? '#2563eb' : '#475569'}
                   strokeWidth={isSel ? 2 : 1}
                 />
+                {(item.archetype === 'toilet_western' || item.archetype === 'toilet_wall') && (
+                  <>
+                    <Rect
+                      x={-fw * 0.4}
+                      y={-fd * 0.45}
+                      width={fw * 0.8}
+                      height={fd * 0.26}
+                      stroke="#334155"
+                      strokeWidth={1}
+                    />
+                    <Circle
+                      x={0}
+                      y={fd * 0.12}
+                      radius={Math.min(fw, fd) * 0.34}
+                      stroke="#334155"
+                      strokeWidth={1}
+                    />
+                  </>
+                )}
+                {(item.archetype === 'bathtub' || item.archetype === 'jacuzzi') && (
+                  <Rect
+                    x={-fw * 0.42}
+                    y={-fd * 0.38}
+                    width={fw * 0.84}
+                    height={fd * 0.76}
+                    cornerRadius={10}
+                    stroke="#0284c7"
+                    strokeWidth={1}
+                  />
+                )}
+                {(item.archetype === 'shower_enclosure' ||
+                  item.archetype === 'shower_cubicle' ||
+                  item.archetype === 'shower_walkin' ||
+                  item.archetype === 'shower_tray' ||
+                  item.archetype === 'shower_standard' ||
+                  item.archetype === 'shower_rain') && (
+                  <>
+                    <Line
+                      points={[-fw / 2, -fd / 2, fw / 2, fd / 2]}
+                      stroke="#64748b"
+                      strokeWidth={0.8}
+                    />
+                    <Line
+                      points={[fw / 2, -fd / 2, -fw / 2, fd / 2]}
+                      stroke="#64748b"
+                      strokeWidth={0.8}
+                    />
+                    <Circle x={0} y={0} radius={3} stroke="#0284c7" strokeWidth={1} />
+                  </>
+                )}
+                {(item.archetype === 'wash_basin' ||
+                  item.archetype === 'pedestal_sink' ||
+                  item.archetype === 'countertop_basin' ||
+                  item.archetype === 'wall_basin' ||
+                  item.archetype === 'vanity') && (
+                  <Circle
+                    x={0}
+                    y={0}
+                    radius={Math.min(fw, fd) * 0.28}
+                    stroke="#0284c7"
+                    strokeWidth={1}
+                  />
+                )}
                 <Text
                   x={-fw / 2}
                   y={-5}

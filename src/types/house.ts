@@ -211,6 +211,8 @@ export interface FurnitureCatalogItem {
   defaultColor: string;
   secondaryColor?: string;
   availableColors: string[];
+  defaultElevationM?: number;
+  wallMounted?: boolean;
   popular?: boolean;
   recommended?: boolean;
   estimatedPrice?: number;

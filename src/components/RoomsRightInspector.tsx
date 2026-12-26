@@ -72,6 +72,7 @@ export function RoomsRightInspector({
     updateStair,
     duplicateStair,
     deleteStair,
+    addBalcony,
     updateBalcony,
     duplicateBalcony,
     deleteBalcony,
@@ -416,6 +417,57 @@ export function RoomsRightInspector({
               onChange={(e) => updateRoomMaterials(selectedRoom.id, { floorColor: e.target.value })}
             />
           </div>
+          {roomBox && (
+            <button
+              type="button"
+              className="btn-secondary icon-text-btn"
+              onClick={() => {
+                const cx = (roomBox.minX + roomBox.maxX) / 2;
+                const cy = (roomBox.minY + roomBox.maxY) / 2;
+                const plotCx = project.plot.widthM / 2;
+                const plotCy = project.plot.lengthM / 2;
+                const dx = cx - plotCx;
+                const dy = cy - plotCy;
+                let pos: Point2D;
+                let rotationDeg = 0;
+                let widthM = Math.min(3.2, Math.max(1.6, roomBox.width * 0.78));
+
+                if (Math.abs(dy) >= Math.abs(dx)) {
+                  if (dy >= 0) {
+                    pos = { x: cx, y: roomBox.maxY };
+                    rotationDeg = 0;
+                  } else {
+                    pos = { x: cx, y: roomBox.minY };
+                    rotationDeg = 180;
+                  }
+                } else {
+                  widthM = Math.min(3.2, Math.max(1.6, roomBox.height * 0.78));
+                  if (dx >= 0) {
+                    pos = { x: roomBox.maxX, y: cy };
+                    rotationDeg = -90;
+                  } else {
+                    pos = { x: roomBox.minX, y: cy };
+                    rotationDeg = 90;
+                  }
+                }
+
+                const newId = addBalcony({
+                  name: `${selectedRoom.name} Balcony`,
+                  position: pos,
+                  rotationDeg,
+                  widthM: Number(widthM.toFixed(2)),
+                  depthM: 1.4,
+                });
+                if (newId) {
+                  addBalconyDoor(newId);
+                  setSelectedRoomId(null);
+                  setSelectedBalconyId?.(newId);
+                }
+              }}
+            >
+              <DoorOpen size={14} /> Add Balcony to Room
+            </button>
+          )}
         </section>
       )}
 

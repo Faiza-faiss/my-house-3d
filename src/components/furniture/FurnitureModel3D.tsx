@@ -468,6 +468,440 @@ export const FurnitureModel3D = memo(function FurnitureModel3D({
         );
       }
 
+      case 'toilet_western':
+      case 'toilet_wall': {
+        const isWall = arch === 'toilet_wall';
+        const seatH = isWall ? h * 0.72 : h * 0.52;
+        return (
+          <group>
+            {/* Pedestal base (floor-mounted) or wall-mount plate */}
+            {!isWall ? (
+              <mesh position={[0, seatH * 0.45, 0.04]} castShadow receiveShadow>
+                <cylinderGeometry args={[w * 0.34, w * 0.28, seatH * 0.9, 16]} />
+                <meshStandardMaterial color={mainColor} roughness={0.15} metalness={0.05} />
+              </mesh>
+            ) : (
+              <mesh position={[0, h * 0.55, -d / 2 + 0.03]} castShadow>
+                <boxGeometry args={[w * 0.92, h * 0.85, 0.06]} />
+                <meshStandardMaterial color="#cbd5e1" roughness={0.3} metalness={0.4} />
+              </mesh>
+            )}
+            {/* Porcelain bowl */}
+            <mesh position={[0, seatH * 0.82, 0.08]} castShadow receiveShadow>
+              <cylinderGeometry args={[w * 0.44, w * 0.32, seatH * 0.42, 18]} />
+              <meshStandardMaterial color={mainColor} roughness={0.12} metalness={0.05} />
+            </mesh>
+            {/* Seat lid */}
+            <mesh position={[0, seatH + 0.025, 0.08]} castShadow>
+              <cylinderGeometry args={[w * 0.42, w * 0.42, 0.03, 18]} />
+              <meshStandardMaterial color={mainColor} roughness={0.2} />
+            </mesh>
+            {/* Cistern tank (Western floor toilet) */}
+            {!isWall && (
+              <group>
+                <mesh position={[0, h * 0.68, -d * 0.28]} castShadow receiveShadow>
+                  <boxGeometry args={[w * 0.9, h * 0.58, d * 0.34]} />
+                  <meshStandardMaterial color={mainColor} roughness={0.15} />
+                </mesh>
+                <mesh position={[0, h * 0.98, -d * 0.28]}>
+                  <cylinderGeometry args={[0.022, 0.022, 0.02, 12]} />
+                  <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.15} />
+                </mesh>
+              </group>
+            )}
+          </group>
+        );
+      }
+
+      case 'toilet_indian': {
+        return (
+          <group>
+            {/* Ceramic squatting pan base */}
+            <mesh position={[0, h * 0.45, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w, h * 0.9, d]} />
+              <meshStandardMaterial color={mainColor} roughness={0.18} />
+            </mesh>
+            {/* Inner recessed pan */}
+            <mesh position={[0, h * 0.92, 0.02]}>
+              <boxGeometry args={[w * 0.42, 0.03, d * 0.68]} />
+              <meshStandardMaterial color="#cbd5e1" roughness={0.25} />
+            </mesh>
+            {/* Textured footrest pads */}
+            <mesh position={[-w * 0.32, h * 0.95, 0.05]}>
+              <boxGeometry args={[w * 0.2, 0.02, d * 0.46]} />
+              <meshStandardMaterial color="#e2e8f0" roughness={0.6} />
+            </mesh>
+            <mesh position={[w * 0.32, h * 0.95, 0.05]}>
+              <boxGeometry args={[w * 0.2, 0.02, d * 0.46]} />
+              <meshStandardMaterial color="#e2e8f0" roughness={0.6} />
+            </mesh>
+          </group>
+        );
+      }
+
+      case 'wash_basin':
+      case 'pedestal_sink':
+      case 'countertop_basin':
+      case 'wall_basin': {
+        const isPedestal = arch === 'pedestal_sink';
+        const isCountertop = arch === 'countertop_basin';
+        const isWallBasin = arch === 'wall_basin';
+        const basinY = isCountertop || isWallBasin ? h * 0.5 : h - 0.12;
+        return (
+          <group>
+            {/* Pedestal or legs */}
+            {isPedestal && (
+              <mesh position={[0, (h - 0.18) / 2, -d * 0.06]} castShadow receiveShadow>
+                <cylinderGeometry args={[w * 0.18, w * 0.24, h - 0.18, 14]} />
+                <meshStandardMaterial color={mainColor} roughness={0.15} />
+              </mesh>
+            )}
+            {arch === 'wash_basin' && (
+              <mesh position={[0, (h - 0.18) / 2, -d * 0.1]} castShadow receiveShadow>
+                <boxGeometry args={[w * 0.7, h - 0.18, d * 0.65]} />
+                <meshStandardMaterial color={secColor} roughness={0.4} />
+              </mesh>
+            )}
+            {/* Ceramic basin bowl */}
+            <mesh position={[0, basinY, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w, isCountertop ? h : 0.18, d]} />
+              <meshStandardMaterial color={mainColor} roughness={0.12} metalness={0.05} />
+            </mesh>
+            {/* Inner basin drain well */}
+            <mesh position={[0, basinY + (isCountertop ? h * 0.5 : 0.095), 0.02]}>
+              <cylinderGeometry args={[w * 0.3, w * 0.24, 0.02, 16]} />
+              <meshStandardMaterial color="#cbd5e1" roughness={0.2} metalness={0.3} />
+            </mesh>
+            {/* Chrome Faucet */}
+            <mesh position={[0, basinY + (isCountertop ? h * 0.5 : 0.09) + 0.09, -d * 0.32]} castShadow>
+              <cylinderGeometry args={[0.016, 0.02, 0.18, 10]} />
+              <meshStandardMaterial color="#e2e8f0" metalness={0.92} roughness={0.12} />
+            </mesh>
+            <mesh position={[0, basinY + (isCountertop ? h * 0.5 : 0.09) + 0.17, -d * 0.24]} castShadow>
+              <boxGeometry args={[0.024, 0.024, 0.14]} />
+              <meshStandardMaterial color="#e2e8f0" metalness={0.92} roughness={0.12} />
+            </mesh>
+          </group>
+        );
+      }
+
+      case 'urinal': {
+        return (
+          <group>
+            <mesh position={[0, h * 0.5, -d * 0.38]} castShadow>
+              <boxGeometry args={[w * 0.9, h, d * 0.24]} />
+              <meshStandardMaterial color={mainColor} roughness={0.15} />
+            </mesh>
+            <mesh position={[0, h * 0.36, 0]} castShadow receiveShadow>
+              <cylinderGeometry args={[w * 0.42, w * 0.24, h * 0.6, 14]} />
+              <meshStandardMaterial color={mainColor} roughness={0.15} />
+            </mesh>
+            <mesh position={[0, h * 0.88, -d * 0.2]}>
+              <cylinderGeometry args={[0.025, 0.025, 0.08, 10]} />
+              <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.15} />
+            </mesh>
+          </group>
+        );
+      }
+
+      case 'mirror':
+      case 'medicine_cabinet': {
+        const shape = String(item.customProps?.mirrorShape ?? 'rectangular');
+        const isMed = arch === 'medicine_cabinet';
+        return (
+          <group>
+            {isMed && (
+              <mesh position={[0, h / 2, -0.02]} castShadow receiveShadow>
+                <boxGeometry args={[w, h, Math.max(0.08, d - 0.02)]} />
+                <meshStandardMaterial color={secColor} {...matProps} />
+              </mesh>
+            )}
+            {shape === 'round' || shape === 'oval' ? (
+              <mesh
+                position={[0, h / 2, isMed ? d / 2 : 0]}
+                scale={[1, shape === 'oval' ? h / w : 1, 1]}
+                rotation={[Math.PI / 2, 0, 0]}
+                castShadow
+              >
+                <cylinderGeometry args={[w / 2, w / 2, 0.025, 24]} />
+                <meshStandardMaterial color="#bae6fd" metalness={0.92} roughness={0.06} />
+              </mesh>
+            ) : (
+              <mesh position={[0, h / 2, isMed ? d / 2 : 0]} castShadow>
+                <boxGeometry args={[w, h, 0.025]} />
+                <meshStandardMaterial color="#bae6fd" metalness={0.92} roughness={0.06} />
+              </mesh>
+            )}
+            {/* Outer frame */}
+            <mesh position={[0, h / 2, isMed ? d / 2 - 0.01 : -0.01]}>
+              <boxGeometry args={[w + 0.03, h + 0.03, 0.015]} />
+              <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.3} />
+            </mesh>
+          </group>
+        );
+      }
+
+      case 'shower_standard':
+      case 'shower_rain':
+      case 'shower_wall':
+      case 'shower_handheld':
+      case 'shower_panel': {
+        const isRain = arch === 'shower_rain';
+        const isPanel = arch === 'shower_panel';
+        return (
+          <group>
+            {/* Vertical riser or panel */}
+            <mesh position={[0, h * 0.5, -d * 0.35]} castShadow>
+              <boxGeometry args={[isPanel ? w * 0.75 : 0.035, h, isPanel ? 0.07 : 0.035]} />
+              <meshStandardMaterial
+                color={isPanel ? mainColor : '#cbd5e1'}
+                metalness={0.85}
+                roughness={0.2}
+              />
+            </mesh>
+            {/* Overhead arm & showerhead */}
+            <mesh position={[0, h - 0.04, -d * 0.12]} castShadow>
+              <boxGeometry args={[0.03, 0.03, d * 0.5]} />
+              <meshStandardMaterial color="#cbd5e1" metalness={0.88} roughness={0.18} />
+            </mesh>
+            <mesh position={[0, h - 0.07, d * 0.1]} castShadow>
+              {isRain ? (
+                <boxGeometry args={[0.28, 0.025, 0.28]} />
+              ) : (
+                <cylinderGeometry args={[0.07, 0.09, 0.04, 14]} />
+              )}
+              <meshStandardMaterial color="#e2e8f0" metalness={0.9} roughness={0.15} />
+            </mesh>
+            {/* Mixer valve */}
+            <mesh position={[0, h * 0.48, -d * 0.28]} rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.045, 0.045, 0.06, 12]} />
+              <meshStandardMaterial color="#e2e8f0" metalness={0.9} roughness={0.15} />
+            </mesh>
+          </group>
+        );
+      }
+
+      case 'shower_enclosure':
+      case 'shower_cubicle':
+      case 'shower_walkin':
+      case 'shower_tray': {
+        const glassOpacity = Number(item.customProps?.glassOpacity ?? 0.32);
+        const encStyle = String(item.customProps?.enclosureStyle ?? 'frameless');
+        const trayH = 0.08;
+        const isTrayOnly = arch === 'shower_tray';
+        const frameCol = encStyle === 'framed' ? '#1e293b' : '#cbd5e1';
+        return (
+          <group>
+            {/* Shower Tray */}
+            <mesh position={[0, trayH / 2, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w, trayH, d]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.22} />
+            </mesh>
+            {/* Drain */}
+            <mesh position={[0, trayH + 0.004, 0]}>
+              <cylinderGeometry args={[0.055, 0.055, 0.008, 12]} />
+              <meshStandardMaterial color="#64748b" metalness={0.85} roughness={0.25} />
+            </mesh>
+            {!isTrayOnly && (
+              <group>
+                {/* Glass panels (left, back, partial/full front) */}
+                <mesh position={[-w / 2 + 0.01, h / 2, 0]}>
+                  <boxGeometry args={[0.02, h - trayH, d]} />
+                  <meshStandardMaterial
+                    color={mainColor}
+                    transparent
+                    opacity={glassOpacity}
+                    roughness={0.08}
+                    metalness={0.15}
+                  />
+                </mesh>
+                {arch !== 'shower_walkin' && (
+                  <mesh position={[w / 2 - 0.01, h / 2, 0]}>
+                    <boxGeometry args={[0.02, h - trayH, d]} />
+                    <meshStandardMaterial
+                      color={mainColor}
+                      transparent
+                      opacity={glassOpacity}
+                      roughness={0.08}
+                      metalness={0.15}
+                    />
+                  </mesh>
+                )}
+                <mesh position={[0, h / 2, -d / 2 + 0.01]}>
+                  <boxGeometry args={[w, h - trayH, 0.02]} />
+                  <meshStandardMaterial
+                    color={mainColor}
+                    transparent
+                    opacity={glassOpacity}
+                    roughness={0.08}
+                    metalness={0.15}
+                  />
+                </mesh>
+                {/* Top frame bar if framed/sliding */}
+                {encStyle !== 'frameless' && (
+                  <mesh position={[0, h - 0.015, d / 2 - 0.01]}>
+                    <boxGeometry args={[w, 0.03, 0.03]} />
+                    <meshStandardMaterial color={frameCol} metalness={0.8} roughness={0.25} />
+                  </mesh>
+                )}
+                {/* Internal rain showerhead */}
+                <mesh position={[0, h - 0.14, -d / 2 + 0.18]}>
+                  <boxGeometry args={[0.24, 0.02, 0.24]} />
+                  <meshStandardMaterial color="#e2e8f0" metalness={0.9} roughness={0.15} />
+                </mesh>
+              </group>
+            )}
+          </group>
+        );
+      }
+
+      case 'bathtub':
+      case 'jacuzzi': {
+        const isJacuzzi = arch === 'jacuzzi';
+        return (
+          <group>
+            {/* Outer acrylic/stone tub */}
+            <mesh position={[0, h * 0.45, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w, h * 0.9, d]} />
+              <meshStandardMaterial color={mainColor} roughness={0.15} metalness={0.05} />
+            </mesh>
+            {/* Inner water surface */}
+            <mesh position={[0, h * 0.88, 0]}>
+              <boxGeometry args={[w - 0.16, 0.03, d - 0.16]} />
+              <meshStandardMaterial color="#7dd3fc" transparent opacity={0.65} roughness={0.1} />
+            </mesh>
+            {/* Rim */}
+            <mesh position={[0, h * 0.92, -d / 2 + 0.05]} castShadow>
+              <boxGeometry args={[w, 0.05, 0.1]} />
+              <meshStandardMaterial color={mainColor} roughness={0.15} />
+            </mesh>
+            {/* Chrome Filler Faucet */}
+            <mesh position={[0, h + 0.08, -d / 2 + 0.06]} castShadow>
+              <cylinderGeometry args={[0.02, 0.024, 0.16, 10]} />
+              <meshStandardMaterial color="#e2e8f0" metalness={0.92} roughness={0.12} />
+            </mesh>
+            {isJacuzzi && (
+              <>
+                <mesh position={[-w * 0.35, h * 0.96, 0]}>
+                  <boxGeometry args={[0.14, 0.06, 0.28]} />
+                  <meshStandardMaterial color="#334155" roughness={0.6} />
+                </mesh>
+                <mesh position={[w * 0.35, h * 0.96, 0]}>
+                  <boxGeometry args={[0.14, 0.06, 0.28]} />
+                  <meshStandardMaterial color="#334155" roughness={0.6} />
+                </mesh>
+              </>
+            )}
+          </group>
+        );
+      }
+
+      case 'towel_rack':
+      case 'towel_holder': {
+        return (
+          <group>
+            <mesh position={[-w * 0.42, h * 0.5, -d * 0.35]} rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.015, 0.015, d * 0.6, 8]} />
+              <meshStandardMaterial color={mainColor} metalness={0.88} roughness={0.2} />
+            </mesh>
+            <mesh position={[w * 0.42, h * 0.5, -d * 0.35]} rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.015, 0.015, d * 0.6, 8]} />
+              <meshStandardMaterial color={mainColor} metalness={0.88} roughness={0.2} />
+            </mesh>
+            <mesh position={[0, h * 0.5, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+              <cylinderGeometry args={[0.012, 0.012, w * 0.92, 10]} />
+              <meshStandardMaterial color={mainColor} metalness={0.9} roughness={0.18} />
+            </mesh>
+            {/* Draped towel */}
+            <mesh position={[0, h * 0.3, 0.01]} castShadow>
+              <boxGeometry args={[w * 0.62, h * 1.4, 0.035]} />
+              <meshStandardMaterial color={secColor} roughness={0.9} />
+            </mesh>
+          </group>
+        );
+      }
+
+      case 'tp_holder': {
+        return (
+          <group>
+            <mesh position={[0, h * 0.5, -d * 0.3]} castShadow>
+              <boxGeometry args={[w * 0.3, h * 0.45, 0.03]} />
+              <meshStandardMaterial color={mainColor} metalness={0.88} roughness={0.2} />
+            </mesh>
+            <mesh position={[0, h * 0.5, 0.02]} rotation={[0, 0, Math.PI / 2]} castShadow>
+              <cylinderGeometry args={[0.048, 0.048, w * 0.72, 14]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.85} />
+            </mesh>
+          </group>
+        );
+      }
+
+      case 'soap_dispenser':
+      case 'soap_dish':
+      case 'toothbrush_holder': {
+        return (
+          <group>
+            <mesh position={[0, h * 0.45, 0]} castShadow>
+              <cylinderGeometry args={[w * 0.42, w * 0.45, h * 0.75, 14]} />
+              <meshStandardMaterial color={mainColor} {...matProps} />
+            </mesh>
+            {arch === 'soap_dispenser' && (
+              <mesh position={[0, h * 0.9, 0]}>
+                <cylinderGeometry args={[0.014, 0.014, h * 0.25, 8]} />
+                <meshStandardMaterial color="#e2e8f0" metalness={0.9} roughness={0.15} />
+              </mesh>
+            )}
+          </group>
+        );
+      }
+
+      case 'hook_rack': {
+        return (
+          <group>
+            <mesh position={[0, h * 0.5, -d * 0.3]} castShadow>
+              <boxGeometry args={[w, h * 0.55, 0.025]} />
+              <meshStandardMaterial color={mainColor} metalness={0.75} roughness={0.3} />
+            </mesh>
+            {[-0.35, -0.12, 0.12, 0.35].map((off, idx) => (
+              <mesh key={idx} position={[w * off, h * 0.45, 0.01]}>
+                <cylinderGeometry args={[0.012, 0.012, 0.04, 8]} />
+                <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.2} />
+              </mesh>
+            ))}
+          </group>
+        );
+      }
+
+      case 'bathroom_bin': {
+        return (
+          <group>
+            <mesh position={[0, h * 0.48, 0]} castShadow receiveShadow>
+              <cylinderGeometry args={[w * 0.46, w * 0.42, h * 0.92, 16]} />
+              <meshStandardMaterial color={mainColor} metalness={0.6} roughness={0.3} />
+            </mesh>
+            <mesh position={[0, h * 0.96, 0]} castShadow>
+              <cylinderGeometry args={[w * 0.47, w * 0.47, 0.03, 16]} />
+              <meshStandardMaterial color="#1e293b" roughness={0.4} />
+            </mesh>
+          </group>
+        );
+      }
+
+      case 'exhaust_fan': {
+        return (
+          <group>
+            <mesh position={[0, h * 0.5, 0]} castShadow>
+              <boxGeometry args={[w, h, d * 0.5]} />
+              <meshStandardMaterial color={mainColor} roughness={0.35} />
+            </mesh>
+            <mesh position={[0, h * 0.5, d * 0.26]}>
+              <cylinderGeometry args={[w * 0.35, w * 0.35, 0.02, 16]} />
+              <meshStandardMaterial color="#334155" roughness={0.5} />
+            </mesh>
+          </group>
+        );
+      }
+
       default: {
         // Cabinet, dresser, fridge, mirror, chest, swing, lounger, trolley, etc.
         return (

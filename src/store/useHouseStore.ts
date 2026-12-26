@@ -1025,6 +1025,7 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
         archetype: catalogItem.archetype,
         style: style ?? catalogItem.styles[0],
         finish: catalogItem.defaultFinish,
+        elevationM: catalogItem.defaultElevationM ?? 0,
       };
 
       const nextRecent = [
