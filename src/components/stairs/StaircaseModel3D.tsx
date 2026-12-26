@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type {
   Stair,
   StairMaterial,
@@ -174,7 +175,11 @@ function Tread({
   );
 }
 
-export function StaircaseModel3D({ stair, baseY, floorHeightM }: StaircaseModel3DProps) {
+export const StaircaseModel3D = memo(function StaircaseModel3D({
+  stair,
+  baseY,
+  floorHeightM,
+}: StaircaseModel3DProps) {
   const material: StairMaterial = stair.material ?? 'Wood';
   const color = stair.color ?? '#92400e';
   const railing: StairRailingStyle = stair.railingStyle ?? 'Wooden railing';
@@ -521,4 +526,4 @@ export function StaircaseModel3D({ stair, baseY, floorHeightM }: StaircaseModel3
       <FlightRailing start={[0, 0, -l / 2]} end={[0, h, l / 2]} sideX={w / 2 - 0.04} railing={railing} />
     </group>
   );
-}
+});

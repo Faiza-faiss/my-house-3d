@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Html, OrbitControls } from '@react-three/drei';
+import { Billboard, OrbitControls, Text } from '@react-three/drei';
 import {
   ArrowDown,
   ArrowUp,
@@ -54,8 +54,12 @@ function createPolygonGeometry(vertices: Point2D[], depth: number): THREE.Extrud
   return geo;
 }
 
+const _wallPos = new THREE.Vector3();
+const _camToCenter = new THREE.Vector3();
+const _wallToCenter = new THREE.Vector3();
+
 /** Wall with real cutouts for doors, windows, and openings, plus smooth cutaway lowering when near camera. */
-function WallWithOpenings3D({
+const WallWithOpenings3D = memo(function WallWithOpenings3D({
   wall,
   openings,
   baseY,
@@ -79,17 +83,23 @@ function WallWithOpenings3D({
   useFrame(({ camera }) => {
     if (!groupRef.current) return;
     if (!cutawayNearWalls) {
-      groupRef.current.scale.y = THREE.MathUtils.lerp(groupRef.current.scale.y, 1, 0.25);
+      if (Math.abs(groupRef.current.scale.y - 1) > 0.005) {
+        groupRef.current.scale.y = THREE.MathUtils.lerp(groupRef.current.scale.y, 1, 0.25);
+      } else {
+        groupRef.current.scale.y = 1;
+      }
       return;
     }
-    const wallPos = new THREE.Vector3(midX, baseY + heightM / 2, midZ);
-    const camToCenter = plotCenter.clone().sub(camera.position);
-    const wallToCenter = plotCenter.clone().sub(wallPos);
+    _wallPos.set(midX, baseY + heightM / 2, midZ);
+    _camToCenter.copy(plotCenter).sub(camera.position);
+    _wallToCenter.copy(plotCenter).sub(_wallPos);
     const camDistSq = camera.position.distanceToSquared(plotCenter);
-    const wallCamDistSq = camera.position.distanceToSquared(wallPos);
-    const isNear = wallCamDistSq < camDistSq && camToCenter.dot(wallToCenter) > 0.2;
+    const wallCamDistSq = camera.position.distanceToSquared(_wallPos);
+    const isNear = wallCamDistSq < camDistSq && _camToCenter.dot(_wallToCenter) > 0.2;
     const targetScaleY = isNear ? 0.14 : 1;
-    groupRef.current.scale.y = THREE.MathUtils.lerp(groupRef.current.scale.y, targetScaleY, 0.25);
+    if (Math.abs(groupRef.current.scale.y - targetScaleY) > 0.005) {
+      groupRef.current.scale.y = THREE.MathUtils.lerp(groupRef.current.scale.y, targetScaleY, 0.25);
+    }
   });
 
   if (len < 0.05) return null;
@@ -199,9 +209,9 @@ function WallWithOpenings3D({
       </group>
     </group>
   );
-}
+});
 
-function Floor3D({
+const Floor3D = memo(function Floor3D({
   floor,
   baseY,
   showCeiling,
@@ -246,6 +256,12 @@ function Floor3D({
     [floor.rooms]
   );
 
+  useEffect(() => {
+    return () => {
+      for (const s of slabGeos) s.geo.dispose();
+    };
+  }, [slabGeos]);
+
   return (
     <group>
       {slabGeos.map((s) => {
@@ -270,19 +286,35 @@ function Floor3D({
               </mesh>
             )}
             {showLabels && (
-              <Html position={[cx, baseY + 0.4, cz]} center distanceFactor={14} zIndexRange={[1, 10]}>
-                <button
-                  type="button"
-                  className="room-3d-label"
+              <Billboard position={[cx, baseY + 0.55, cz]}>
+                <mesh
                   onClick={(e) => {
                     e.stopPropagation();
                     onSelectRoom({ x: cx, y: cz });
                   }}
                 >
-                  <strong>{s.name}</strong>
-                  <span>{formatArea(s.areaSqM, areaUnit)}</span>
-                </button>
-              </Html>
+                  <planeGeometry args={[1.9, 0.62]} />
+                  <meshBasicMaterial color="#ffffff" transparent opacity={0.88} />
+                </mesh>
+                <Text
+                  position={[0, 0.1, 0.01]}
+                  fontSize={0.2}
+                  color="#0f172a"
+                  anchorX="center"
+                  anchorY="middle"
+                >
+                  {s.name}
+                </Text>
+                <Text
+                  position={[0, -0.14, 0.01]}
+                  fontSize={0.15}
+                  color="#475569"
+                  anchorX="center"
+                  anchorY="middle"
+                >
+                  {formatArea(s.areaSqM, areaUnit)}
+                </Text>
+              </Billboard>
             )}
             {isNight && (
               <pointLight
@@ -330,7 +362,7 @@ function Floor3D({
         })}
     </group>
   );
-}
+});
 
 function CompoundWallAndGate({
   vertices,
@@ -674,19 +706,27 @@ export function View3D({
 
   const plotGeo = useMemo(() => createPolygonGeometry(plotVerts, 0.06), [plotVerts]);
 
-  // Determine which floors to render based on Look Inside / Floor Selector
-  let visibleCount = floors.length;
-  if (typeof options.selectedLevel === 'number') {
-    visibleCount = Math.min(floors.length, options.selectedLevel + 1);
-  }
-  const visibleFloors = floors.slice(0, visibleCount);
+  useEffect(() => {
+    return () => {
+      plotGeo.dispose();
+    };
+  }, [plotGeo]);
 
-  let runningY = 0.06;
-  const floorEntries = visibleFloors.map((floor) => {
-    const entry = { floor, baseY: runningY };
-    runningY += floor.heightM;
-    return entry;
-  });
+  // Determine which floors to render based on Look Inside / Floor Selector
+  const visibleCount =
+    typeof options.selectedLevel === 'number'
+      ? Math.min(floors.length, options.selectedLevel + 1)
+      : floors.length;
+
+  const floorEntries = useMemo(() => {
+    const visibleFloors = floors.slice(0, visibleCount);
+    return visibleFloors.reduce<Array<{ floor: FloorPlan; baseY: number }>>((acc, floor) => {
+      const prev = acc[acc.length - 1];
+      const baseY = prev ? prev.baseY + prev.floor.heightM : 0.06;
+      acc.push({ floor, baseY });
+      return acc;
+    }, []);
+  }, [floors, visibleCount]);
 
   const topEntry = floorEntries[floorEntries.length - 1];
   const isNight = options.lighting === 'night';

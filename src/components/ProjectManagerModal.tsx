@@ -74,7 +74,7 @@ export function ProjectManagerModal({ open, onClose }: ProjectManagerModalProps)
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="label-row">
           <h2 className="card-title">
             <FolderOpen size={18} /> Projects & Export

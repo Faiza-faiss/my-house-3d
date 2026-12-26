@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { FurnitureItem } from '../../types/house';
 import { getFinishMaterialProps } from '../../utils/proceduralTextures';
 
@@ -22,7 +23,7 @@ function inferArchetype(item: FurnitureItem): string {
   return 'table';
 }
 
-export function FurnitureModel3D({
+export const FurnitureModel3D = memo(function FurnitureModel3D({
   item,
   baseY,
   selected = false,
@@ -509,4 +510,4 @@ export function FurnitureModel3D({
       )}
     </group>
   );
-}
+});

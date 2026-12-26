@@ -188,6 +188,8 @@ export function StaircaseCatalogueModal({
     <div className="modal-backdrop" onClick={onClose}>
       <div
         className="modal-card"
+        role="dialog"
+        aria-modal="true"
         style={{ width: '980px', maxWidth: '96vw', maxHeight: '92vh' }}
         onClick={(e) => e.stopPropagation()}
       >

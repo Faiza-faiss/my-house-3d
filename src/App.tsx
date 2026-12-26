@@ -1,15 +1,11 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, LayoutGrid } from 'lucide-react';
 import { PlotPreview2D } from './components/PlotPreview2D';
 import { PlotRightInspector } from './components/PlotRightInspector';
 import { PlotSetup } from './components/PlotSetup';
-import { ProjectManagerModal } from './components/ProjectManagerModal';
-import { RoomsEditor2D } from './components/RoomsEditor2D';
 import { RoomsRightInspector } from './components/RoomsRightInspector';
 import { RoomsSidebar, type DrawTool } from './components/RoomsSidebar';
-import { View3D } from './components/View3D';
 import { View3DSidebar, type View3DOptions } from './components/View3DSidebar';
-import { ReviewExportView } from './components/export/ReviewExportView';
 import { FurnitureCatalogue } from './components/furnish/FurnitureCatalogue';
 import { FurnitureGridOverlay } from './components/furnish/FurnitureGridOverlay';
 import { TabbedFurnitureInspector } from './components/furnish/TabbedFurnitureInspector';
@@ -17,7 +13,6 @@ import {
   InteriorDesignLeftPanel,
   InteriorDesignRightPanel,
 } from './components/interior/InteriorDesignView';
-import { StaircaseCatalogueModal } from './components/stairs/StaircaseCatalogueModal';
 import { StudioHeader } from './components/studio/StudioHeader';
 import { WorkflowBar } from './components/studio/WorkflowBar';
 import { useHouseStore } from './store/useHouseStore';
@@ -25,6 +20,22 @@ import { getBoundingBox } from './utils/geometry';
 import { saveProjectToDB } from './utils/storage';
 import './App.css';
 import './styles/studio.css';
+
+const RoomsEditor2D = lazy(() =>
+  import('./components/RoomsEditor2D').then((m) => ({ default: m.RoomsEditor2D }))
+);
+const View3D = lazy(() => import('./components/View3D').then((m) => ({ default: m.View3D })));
+const ReviewExportView = lazy(() =>
+  import('./components/export/ReviewExportView').then((m) => ({ default: m.ReviewExportView }))
+);
+const ProjectManagerModal = lazy(() =>
+  import('./components/ProjectManagerModal').then((m) => ({ default: m.ProjectManagerModal }))
+);
+const StaircaseCatalogueModal = lazy(() =>
+  import('./components/stairs/StaircaseCatalogueModal').then((m) => ({
+    default: m.StaircaseCatalogueModal,
+  }))
+);
 
 export function App() {
   const {
@@ -39,8 +50,12 @@ export function App() {
     updateStair,
   } = useHouseStore();
 
-  const [leftOpen, setLeftOpen] = useState(true);
-  const [rightOpen, setRightOpen] = useState(true);
+  const [leftOpen, setLeftOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 960 : true
+  );
+  const [rightOpen, setRightOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1100 : true
+  );
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving'>('saved');
   const [toast, setToast] = useState<string | null>(null);
 
@@ -70,16 +85,31 @@ export function App() {
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null);
   const [visualGridOpen, setVisualGridOpen] = useState(false);
   const [projectsModalOpen, setProjectsModalOpen] = useState(false);
+  const toastTimerRef = useRef<number | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2600);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 2600);
   };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Autosave to IndexedDB
   useEffect(() => {
-    setSaveStatus('saving');
     const timer = setTimeout(() => {
+      setSaveStatus('saving');
       void saveProjectToDB(project).then(() => setSaveStatus('saved'));
     }, 500);
     return () => clearTimeout(timer);
@@ -157,7 +187,9 @@ export function App() {
       {/* Main 3-Pane Studio Workspace */}
       {activeStep === 'export' ? (
         <main className="studio-workspace">
-          <ReviewExportView onOpenProjectsModal={() => setProjectsModalOpen(true)} />
+          <Suspense fallback={<div className="panel-scroll">Loading Review &amp; Export...</div>}>
+            <ReviewExportView onOpenProjectsModal={() => setProjectsModalOpen(true)} />
+          </Suspense>
         </main>
       ) : (
         <main className="studio-workspace">
@@ -245,38 +277,42 @@ export function App() {
 
             {activeStep === 'plot' && <PlotPreview2D />}
             {activeStep === 'rooms' && (
-              <RoomsEditor2D
-                tool={tool}
-                snapEnabled={snapEnabled}
-                wallKind={wallKind}
-                selectedWallId={selectedWallId}
-                setSelectedWallId={setSelectedWallId}
-                selectedRoomId={selectedRoomId}
-                setSelectedRoomId={setSelectedRoomId}
-                selectedOpeningId={selectedOpeningId}
-                setSelectedOpeningId={setSelectedOpeningId}
-                selectedStairId={selectedStairId}
-                setSelectedStairId={setSelectedStairId}
-              />
+              <Suspense fallback={<div className="panel-scroll">Loading 2D Floor Plan...</div>}>
+                <RoomsEditor2D
+                  tool={tool}
+                  snapEnabled={snapEnabled}
+                  wallKind={wallKind}
+                  selectedWallId={selectedWallId}
+                  setSelectedWallId={setSelectedWallId}
+                  selectedRoomId={selectedRoomId}
+                  setSelectedRoomId={setSelectedRoomId}
+                  selectedOpeningId={selectedOpeningId}
+                  setSelectedOpeningId={setSelectedOpeningId}
+                  selectedStairId={selectedStairId}
+                  setSelectedStairId={setSelectedStairId}
+                />
+              </Suspense>
             )}
             {is3DStep && (
-              <View3D
-                options={
-                  activeStep === 'furnish' || activeStep === 'interior'
-                    ? {
-                        ...view3DOptions,
-                        lookInside: true,
-                        selectedLevel: project.activeFloorIndex,
-                      }
-                    : view3DOptions
-                }
-                setOptions={setView3DOptions}
-                resetSignal={resetCamSignal}
-                onResetCamera={() => setResetCamSignal((n) => n + 1)}
-                onExitWalk={exitToOutside}
-                selectedFurnitureId={selectedFurnitureId}
-                onSelectFurniture={setSelectedFurnitureId}
-              />
+              <Suspense fallback={<div className="panel-scroll">Loading 3D Viewport...</div>}>
+                <View3D
+                  options={
+                    activeStep === 'furnish' || activeStep === 'interior'
+                      ? {
+                          ...view3DOptions,
+                          lookInside: true,
+                          selectedLevel: project.activeFloorIndex,
+                        }
+                      : view3DOptions
+                  }
+                  setOptions={setView3DOptions}
+                  resetSignal={resetCamSignal}
+                  onResetCamera={() => setResetCamSignal((n) => n + 1)}
+                  onExitWalk={exitToOutside}
+                  selectedFurnitureId={selectedFurnitureId}
+                  onSelectFurniture={setSelectedFurnitureId}
+                />
+              </Suspense>
             )}
 
             {activeStep === 'furnish' && (
@@ -331,58 +367,66 @@ export function App() {
         </main>
       )}
 
-      <ProjectManagerModal open={projectsModalOpen} onClose={() => setProjectsModalOpen(false)} />
-
-      <StaircaseCatalogueModal
-        open={stairModalOpen}
-        onClose={() => setStairModalOpen(false)}
-        editingStair={selectedStair}
-        onAddStair={(item, custom) => {
-          const center =
-            floor.rooms.length > 0
-              ? (() => {
-                  const b = getBoundingBox(floor.rooms[0].vertices);
-                  return { x: b.minX + b.width / 2, y: b.minY + b.height / 2 };
-                })()
-              : { x: project.plot.widthM / 2, y: project.plot.lengthM / 2 };
-          const id = addStair(center, item.category, {
-            widthM: item.defaultWidthM,
-            lengthM: item.defaultLengthM,
-            styleId: item.id,
-            name: item.name,
-            variant: item.variant,
-            material: custom.material,
-            color: custom.color,
-            railingStyle: custom.railingStyle,
-            stepDesign: custom.stepDesign,
-          });
-          setSelectedWallId(null);
-          setSelectedRoomId(null);
-          setSelectedOpeningId(null);
-          setSelectedStairId(id);
-          setTool('select');
-          showToast(`Added ${item.name}`);
-        }}
-        onApplyToSelected={(stairId, item, custom) => {
-          updateStair(
-            stairId,
-            {
-              type: item.category,
-              styleId: item.id,
-              name: item.name,
-              variant: item.variant,
-              widthM: item.defaultWidthM,
-              lengthM: item.defaultLengthM,
-              material: custom.material,
-              color: custom.color,
-              railingStyle: custom.railingStyle,
-              stepDesign: custom.stepDesign,
-            },
-            true
-          );
-          showToast(`Updated to ${item.name}`);
-        }}
-      />
+      <Suspense fallback={null}>
+        {projectsModalOpen && (
+          <ProjectManagerModal
+            open={projectsModalOpen}
+            onClose={() => setProjectsModalOpen(false)}
+          />
+        )}
+        {stairModalOpen && (
+          <StaircaseCatalogueModal
+            open={stairModalOpen}
+            onClose={() => setStairModalOpen(false)}
+            editingStair={selectedStair}
+            onAddStair={(item, custom) => {
+              const center =
+                floor.rooms.length > 0
+                  ? (() => {
+                      const b = getBoundingBox(floor.rooms[0].vertices);
+                      return { x: b.minX + b.width / 2, y: b.minY + b.height / 2 };
+                    })()
+                  : { x: project.plot.widthM / 2, y: project.plot.lengthM / 2 };
+              const id = addStair(center, item.category, {
+                widthM: item.defaultWidthM,
+                lengthM: item.defaultLengthM,
+                styleId: item.id,
+                name: item.name,
+                variant: item.variant,
+                material: custom.material,
+                color: custom.color,
+                railingStyle: custom.railingStyle,
+                stepDesign: custom.stepDesign,
+              });
+              setSelectedWallId(null);
+              setSelectedRoomId(null);
+              setSelectedOpeningId(null);
+              setSelectedStairId(id);
+              setTool('select');
+              showToast(`Added ${item.name}`);
+            }}
+            onApplyToSelected={(stairId, item, custom) => {
+              updateStair(
+                stairId,
+                {
+                  type: item.category,
+                  styleId: item.id,
+                  name: item.name,
+                  variant: item.variant,
+                  widthM: item.defaultWidthM,
+                  lengthM: item.defaultLengthM,
+                  material: custom.material,
+                  color: custom.color,
+                  railingStyle: custom.railingStyle,
+                  stepDesign: custom.stepDesign,
+                },
+                true
+              );
+              showToast(`Updated to ${item.name}`);
+            }}
+          />
+        )}
+      </Suspense>
 
       {toast && <div className="studio-toast">{toast}</div>}
     </div>

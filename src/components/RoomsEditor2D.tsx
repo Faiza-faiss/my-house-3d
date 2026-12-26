@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, Group, Label, Layer, Line, Rect, Stage, Tag, Text } from 'react-konva';
 import type Konva from 'konva';
 import { Maximize, ZoomIn, ZoomOut } from 'lucide-react';
@@ -319,19 +319,22 @@ export function RoomsEditor2D({
     setExactLenText('');
   };
 
-  // Grid lines covering visible canvas
-  const minGridX = Math.floor((-pan.x / ppm) / gridSizeM) * gridSizeM;
-  const maxGridX = Math.ceil(((stageSize.width - pan.x) / ppm) / gridSizeM) * gridSizeM;
-  const minGridY = Math.floor((-pan.y / ppm) / gridSizeM) * gridSizeM;
-  const maxGridY = Math.ceil(((stageSize.height - pan.y) / ppm) / gridSizeM) * gridSizeM;
+  // Grid lines covering visible canvas (memoized so cursor moves don't rebuild the array)
+  const gridLines = useMemo(() => {
+    const minGridX = Math.floor((-pan.x / ppm) / gridSizeM) * gridSizeM;
+    const maxGridX = Math.ceil(((stageSize.width - pan.x) / ppm) / gridSizeM) * gridSizeM;
+    const minGridY = Math.floor((-pan.y / ppm) / gridSizeM) * gridSizeM;
+    const maxGridY = Math.ceil(((stageSize.height - pan.y) / ppm) / gridSizeM) * gridSizeM;
 
-  const gridLines: number[][] = [];
-  for (let x = minGridX; x <= maxGridX; x += gridSizeM) {
-    gridLines.push([x * ppm + pan.x, 0, x * ppm + pan.x, stageSize.height]);
-  }
-  for (let y = minGridY; y <= maxGridY; y += gridSizeM) {
-    gridLines.push([0, y * ppm + pan.y, stageSize.width, y * ppm + pan.y]);
-  }
+    const lines: number[][] = [];
+    for (let x = minGridX; x <= maxGridX; x += gridSizeM) {
+      lines.push([x * ppm + pan.x, 0, x * ppm + pan.x, stageSize.height]);
+    }
+    for (let y = minGridY; y <= maxGridY; y += gridSizeM) {
+      lines.push([0, y * ppm + pan.y, stageSize.width, y * ppm + pan.y]);
+    }
+    return lines;
+  }, [pan.x, pan.y, ppm, gridSizeM, stageSize.width, stageSize.height]);
 
   const toPx = (pt: Point2D) => ({ x: pt.x * ppm + pan.x, y: pt.y * ppm + pan.y });
   const plotPxPts = plotVertices.flatMap((v) => [v.x * ppm + pan.x, v.y * ppm + pan.y]);

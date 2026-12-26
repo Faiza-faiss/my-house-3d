@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   AppWindow,
   Copy,
@@ -30,10 +29,9 @@ import type {
   StairRailingStyle,
   StairStepDesign,
 } from '../types/house';
-import { distance2D, getBoundingBox, polygonAreaSqM } from '../utils/geometry';
+import { distance2D, polygonAreaSqM } from '../utils/geometry';
 import { formatArea } from '../utils/units';
 import { LengthInput } from './LengthInput';
-import { StaircaseCatalogueModal } from './stairs/StaircaseCatalogueModal';
 
 export type DrawTool =
   | 'select'
@@ -95,13 +93,10 @@ export function RoomsSidebar({
     deleteRoom,
     updateOpening,
     deleteOpening,
-    addStair,
     updateStair,
     deleteStair,
     pushHistory,
   } = useHouseStore();
-
-  const [stairModalOpen, setStairModalOpen] = useState(false);
 
   const floor = project.floors[project.activeFloorIndex] ?? project.floors[0];
   const { units } = project;
@@ -249,7 +244,7 @@ export function RoomsSidebar({
         <button
           type="button"
           className="btn-secondary icon-text-btn"
-          onClick={() => (onOpenStairCatalogue ? onOpenStairCatalogue() : setStairModalOpen(true))}
+          onClick={() => onOpenStairCatalogue?.()}
         >
           <Sparkles size={15} /> Browse 50+ Staircase Styles
         </button>
@@ -527,7 +522,7 @@ export function RoomsSidebar({
           <button
             type="button"
             className="btn-primary icon-text-btn"
-            onClick={() => setStairModalOpen(true)}
+            onClick={() => onOpenStairCatalogue?.()}
           >
             <Sparkles size={15} /> Change Staircase Style
           </button>
@@ -657,55 +652,6 @@ export function RoomsSidebar({
           </div>
         )}
       </section>
-
-      <StaircaseCatalogueModal
-        open={stairModalOpen}
-        onClose={() => setStairModalOpen(false)}
-        editingStair={selectedStair}
-        onAddStair={(item, custom) => {
-          const center =
-            floor.rooms.length > 0
-              ? (() => {
-                  const b = getBoundingBox(floor.rooms[0].vertices);
-                  return { x: b.minX + b.width / 2, y: b.minY + b.height / 2 };
-                })()
-              : { x: project.plot.widthM / 2, y: project.plot.lengthM / 2 };
-          const id = addStair(center, item.category, {
-            widthM: item.defaultWidthM,
-            lengthM: item.defaultLengthM,
-            styleId: item.id,
-            name: item.name,
-            variant: item.variant,
-            material: custom.material,
-            color: custom.color,
-            railingStyle: custom.railingStyle,
-            stepDesign: custom.stepDesign,
-          });
-          setSelectedWallId(null);
-          setSelectedRoomId(null);
-          setSelectedOpeningId(null);
-          setSelectedStairId(id);
-          setTool('select');
-        }}
-        onApplyToSelected={(stairId, item, custom) => {
-          updateStair(
-            stairId,
-            {
-              type: item.category,
-              styleId: item.id,
-              name: item.name,
-              variant: item.variant,
-              widthM: item.defaultWidthM,
-              lengthM: item.defaultLengthM,
-              material: custom.material,
-              color: custom.color,
-              railingStyle: custom.railingStyle,
-              stepDesign: custom.stepDesign,
-            },
-            true
-          );
-        }}
-      />
     </div>
   );
 }
