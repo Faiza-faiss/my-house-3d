@@ -24,6 +24,7 @@ import { distance2D, getBoundingBox } from '../utils/geometry';
 import { snapFurnitureToNearestWall } from '../utils/furnitureCollision';
 import { createTwoFloorSampleHouse } from '../utils/sampleHouse';
 import { generateSmartRoomFurniture, type FurnishTier, type SmartRoomType } from '../utils/smartFurnish';
+import { eraseWallSection, splitWallSegment } from '../utils/wallEditing';
 import { mergeWallIntoList } from '../utils/wallGeometry';
 
 let idCounter = 1;
@@ -191,6 +192,21 @@ interface HouseStoreState {
   updateWallPaint: (wallId: string, paintColor: string) => void;
   loadProject: (project: HouseProject) => void;
   createNewProject: () => void;
+
+  // CAD Selection, Editing, Split/Erase & Clipboard
+  clipboard:
+    | { kind: 'furniture'; data: FurnitureItem }
+    | { kind: 'stair'; data: Stair }
+    | { kind: 'wall'; data: Wall }
+    | { kind: 'opening'; data: Opening }
+    | null;
+  splitWall: (wallId: string, tRatio?: number) => string | null;
+  eraseWallPart: (wallId: string, startRatio?: number, endRatio?: number) => void;
+  duplicateWall: (wallId: string) => string | null;
+  duplicateOpening: (openingId: string) => string | null;
+  duplicateStair: (stairId: string) => string | null;
+  copyToClipboard: (kind: 'furniture' | 'stair' | 'wall' | 'opening', id: string) => void;
+  pasteFromClipboard: () => { kind: 'furniture' | 'stair' | 'wall' | 'opening'; id: string } | null;
 }
 
 export const useHouseStore = create<HouseStoreState>((set) => ({
@@ -202,6 +218,7 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
   redoStack: [],
   favoriteCatalogIds: [],
   recentCatalogIds: [],
+  clipboard: null,
 
   setActiveStep: (activeStep) => set({ activeStep }),
   setTheme: (theme) => set({ theme }),
@@ -1138,4 +1155,235 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
       undoStack: [],
       redoStack: [],
     }),
+
+  splitWall: (wallId, tRatio = 0.5) => {
+    let firstNewId: string | null = null;
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      const floor = s.project.floors[floorIdx];
+      const wall = floor.walls.find((w) => w.id === wallId);
+      if (!wall) return s;
+
+      const res = splitWallSegment(wall, floor.openings, tRatio, (p) => nextId(p));
+      if (res.walls.length < 2) return s;
+      firstNewId = res.walls[0].id;
+
+      const nextWalls = floor.walls.flatMap((w) => (w.id === wallId ? res.walls : [w]));
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx ? { ...f, walls: nextWalls, openings: res.openings } : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    });
+    return firstNewId;
+  },
+
+  eraseWallPart: (wallId, startRatio = 0.35, endRatio = 0.65) =>
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      const floor = s.project.floors[floorIdx];
+      const wall = floor.walls.find((w) => w.id === wallId);
+      if (!wall) return s;
+
+      const res = eraseWallSection(wall, floor.openings, startRatio, endRatio, (p) => nextId(p));
+      const nextWalls = floor.walls.flatMap((w) => (w.id === wallId ? res.walls : [w]));
+
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx ? { ...f, walls: nextWalls, openings: res.updatedOpenings } : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    }),
+
+  duplicateWall: (wallId) => {
+    let newId: string | null = null;
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      const floor = s.project.floors[floorIdx];
+      const orig = floor.walls.find((w) => w.id === wallId);
+      if (!orig) return s;
+      newId = nextId('wall');
+      const copy: Wall = {
+        ...JSON.parse(JSON.stringify(orig)),
+        id: newId,
+        start: { x: orig.start.x + 0.5, y: orig.start.y + 0.5 },
+        end: { x: orig.end.x + 0.5, y: orig.end.y + 0.5 },
+      };
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx ? { ...f, walls: [...f.walls, copy] } : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    });
+    return newId;
+  },
+
+  duplicateOpening: (openingId) => {
+    let newId: string | null = null;
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      const floor = s.project.floors[floorIdx];
+      const orig = floor.openings.find((o) => o.id === openingId);
+      if (!orig) return s;
+      const wall = floor.walls.find((w) => w.id === orig.wallId);
+      if (!wall) return s;
+      const wallLen = distance2D(wall.start, wall.end);
+      const nextOffset =
+        orig.offsetM + orig.widthM + 0.3 <= wallLen - orig.widthM
+          ? orig.offsetM + orig.widthM + 0.2
+          : Math.max(0.05, orig.offsetM - orig.widthM - 0.2);
+
+      newId = nextId('op');
+      const copy: Opening = {
+        ...JSON.parse(JSON.stringify(orig)),
+        id: newId,
+        offsetM: nextOffset,
+      };
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx ? { ...f, openings: [...f.openings, copy] } : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    });
+    return newId;
+  },
+
+  duplicateStair: (stairId) => {
+    let newId: string | null = null;
+    set((s) => {
+      const floorIdx = s.project.activeFloorIndex;
+      const floor = s.project.floors[floorIdx];
+      const orig = floor.stairs.find((st) => st.id === stairId);
+      if (!orig) return s;
+      newId = nextId('stair');
+      const copy: Stair = {
+        ...JSON.parse(JSON.stringify(orig)),
+        id: newId,
+        position: { x: orig.position.x + 0.6, y: orig.position.y + 0.6 },
+      };
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          floors: s.project.floors.map((f, i) =>
+            i === floorIdx ? { ...f, stairs: [...f.stairs, copy] } : f
+          ),
+          updatedAt: Date.now(),
+        },
+      };
+    });
+    return newId;
+  },
+
+  copyToClipboard: (kind, id) =>
+    set((s) => {
+      const floor = s.project.floors[s.project.activeFloorIndex];
+      if (kind === 'furniture') {
+        const item = floor.furniture.find((f) => f.id === id);
+        if (item) return { clipboard: { kind, data: JSON.parse(JSON.stringify(item)) } };
+      } else if (kind === 'stair') {
+        const st = floor.stairs.find((x) => x.id === id);
+        if (st) return { clipboard: { kind, data: JSON.parse(JSON.stringify(st)) } };
+      } else if (kind === 'wall') {
+        const w = floor.walls.find((x) => x.id === id);
+        if (w) return { clipboard: { kind, data: JSON.parse(JSON.stringify(w)) } };
+      } else if (kind === 'opening') {
+        const o = floor.openings.find((x) => x.id === id);
+        if (o) return { clipboard: { kind, data: JSON.parse(JSON.stringify(o)) } };
+      }
+      return s;
+    }),
+
+  pasteFromClipboard: () => {
+    let pasted: { kind: 'furniture' | 'stair' | 'wall' | 'opening'; id: string } | null = null;
+    set((s) => {
+      if (!s.clipboard) return s;
+      const floorIdx = s.project.activeFloorIndex;
+      const floor = s.project.floors[floorIdx];
+      const nextFloors = [...s.project.floors];
+
+      if (s.clipboard.kind === 'furniture') {
+        const id = nextId('furn');
+        const copy: FurnitureItem = {
+          ...JSON.parse(JSON.stringify(s.clipboard.data)),
+          id,
+          locked: false,
+          position: {
+            x: s.clipboard.data.position.x + 0.5,
+            y: s.clipboard.data.position.y,
+            z: s.clipboard.data.position.z + 0.5,
+          },
+        };
+        nextFloors[floorIdx] = { ...floor, furniture: [...floor.furniture, copy] };
+        pasted = { kind: 'furniture', id };
+      } else if (s.clipboard.kind === 'stair') {
+        const id = nextId('stair');
+        const copy: Stair = {
+          ...JSON.parse(JSON.stringify(s.clipboard.data)),
+          id,
+          position: {
+            x: s.clipboard.data.position.x + 0.6,
+            y: s.clipboard.data.position.y + 0.6,
+          },
+        };
+        nextFloors[floorIdx] = { ...floor, stairs: [...floor.stairs, copy] };
+        pasted = { kind: 'stair', id };
+      } else if (s.clipboard.kind === 'wall') {
+        const id = nextId('wall');
+        const copy: Wall = {
+          ...JSON.parse(JSON.stringify(s.clipboard.data)),
+          id,
+          start: { x: s.clipboard.data.start.x + 0.5, y: s.clipboard.data.start.y + 0.5 },
+          end: { x: s.clipboard.data.end.x + 0.5, y: s.clipboard.data.end.y + 0.5 },
+        };
+        nextFloors[floorIdx] = { ...floor, walls: [...floor.walls, copy] };
+        pasted = { kind: 'wall', id };
+      } else if (s.clipboard.kind === 'opening') {
+        const orig = s.clipboard.data;
+        const hostWall = floor.walls.find((w) => w.id === orig.wallId);
+        if (!hostWall) return s;
+        const id = nextId('op');
+        const copy: Opening = {
+          ...JSON.parse(JSON.stringify(orig)),
+          id,
+          offsetM: Math.max(0.05, orig.offsetM + 0.4),
+        };
+        nextFloors[floorIdx] = { ...floor, openings: [...floor.openings, copy] };
+        pasted = { kind: 'opening', id };
+      }
+
+      if (!pasted) return s;
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: { ...s.project, floors: nextFloors, updatedAt: Date.now() },
+      };
+    });
+    return pasted;
+  },
 }));

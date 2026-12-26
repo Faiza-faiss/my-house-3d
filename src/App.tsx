@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, LayoutGrid } from 'lucide-react';
+import { ContextMenu, type ContextTarget } from './components/ContextMenu';
 import { PlotPreview2D } from './components/PlotPreview2D';
 import { PlotRightInspector } from './components/PlotRightInspector';
 import { PlotSetup } from './components/PlotSetup';
@@ -48,6 +49,18 @@ export function App() {
     redo,
     addStair,
     updateStair,
+    deleteWall,
+    deleteRoom,
+    deleteOpening,
+    deleteStair,
+    deleteFurniture,
+    duplicateWall,
+    duplicateOpening,
+    duplicateStair,
+    duplicateFurniture,
+    updateFurniture,
+    copyToClipboard,
+    pasteFromClipboard,
   } = useHouseStore();
 
   const [leftOpen, setLeftOpen] = useState(() =>
@@ -83,6 +96,7 @@ export function App() {
   });
   const [resetCamSignal, setResetCamSignal] = useState(0);
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null);
+  const [contextMenuTarget, setContextMenuTarget] = useState<ContextTarget | null>(null);
   const [visualGridOpen, setVisualGridOpen] = useState(false);
   const [projectsModalOpen, setProjectsModalOpen] = useState(false);
   const toastTimerRef = useRef<number | null>(null);
@@ -115,19 +129,136 @@ export function App() {
     return () => clearTimeout(timer);
   }, [project]);
 
-  // Global keyboard shortcuts (Undo / Redo)
+  // Global keyboard shortcuts (Undo / Redo / Delete / Copy / Paste / Duplicate / Rotate / Escape)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
         if (e.shiftKey) redo();
         else undo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
         redo();
+        return;
+      }
+      if (e.key === 'Escape') {
+        setContextMenuTarget(null);
+        setSelectedWallId(null);
+        setSelectedRoomId(null);
+        setSelectedOpeningId(null);
+        setSelectedStairId(null);
+        setSelectedFurnitureId(null);
+        return;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selectedFurnitureId) {
+          deleteFurniture(selectedFurnitureId);
+          setSelectedFurnitureId(null);
+          showToast('Deleted furniture');
+        } else if (selectedOpeningId) {
+          deleteOpening(selectedOpeningId);
+          setSelectedOpeningId(null);
+          showToast('Deleted opening');
+        } else if (selectedStairId) {
+          deleteStair(selectedStairId);
+          setSelectedStairId(null);
+          showToast('Deleted stairs');
+        } else if (selectedWallId) {
+          deleteWall(selectedWallId);
+          setSelectedWallId(null);
+          showToast('Deleted wall');
+        } else if (selectedRoomId) {
+          deleteRoom(selectedRoomId);
+          setSelectedRoomId(null);
+          showToast('Deleted room');
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+        if (selectedFurnitureId) copyToClipboard('furniture', selectedFurnitureId);
+        else if (selectedOpeningId) copyToClipboard('opening', selectedOpeningId);
+        else if (selectedStairId) copyToClipboard('stair', selectedStairId);
+        else if (selectedWallId) copyToClipboard('wall', selectedWallId);
+        showToast('Copied selection');
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+        const res = pasteFromClipboard();
+        if (res) {
+          if (res.kind === 'furniture') setSelectedFurnitureId(res.id);
+          if (res.kind === 'stair') setSelectedStairId(res.id);
+          if (res.kind === 'wall') setSelectedWallId(res.id);
+          if (res.kind === 'opening') setSelectedOpeningId(res.id);
+          showToast('Pasted');
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        if (selectedFurnitureId) {
+          const nid = duplicateFurniture(selectedFurnitureId);
+          if (nid) setSelectedFurnitureId(nid);
+        } else if (selectedOpeningId) {
+          const nid = duplicateOpening(selectedOpeningId);
+          if (nid) setSelectedOpeningId(nid);
+        } else if (selectedStairId) {
+          const nid = duplicateStair(selectedStairId);
+          if (nid) setSelectedStairId(nid);
+        } else if (selectedWallId) {
+          const nid = duplicateWall(selectedWallId);
+          if (nid) setSelectedWallId(nid);
+        }
+        return;
+      }
+      if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey) {
+        if (selectedFurnitureId) {
+          const f = project.floors[project.activeFloorIndex]?.furniture.find(
+            (x) => x.id === selectedFurnitureId
+          );
+          if (f && !f.locked) {
+            updateFurniture(f.id, { rotationDeg: (f.rotationDeg + 90) % 360 }, true);
+          }
+        } else if (selectedStairId) {
+          const st = project.floors[project.activeFloorIndex]?.stairs.find(
+            (x) => x.id === selectedStairId
+          );
+          if (st) {
+            updateStair(st.id, { rotationDeg: (st.rotationDeg + 90) % 360 }, true);
+          }
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [undo, redo]);
+  }, [
+    undo,
+    redo,
+    selectedFurnitureId,
+    selectedOpeningId,
+    selectedStairId,
+    selectedWallId,
+    selectedRoomId,
+    project.floors,
+    project.activeFloorIndex,
+    deleteFurniture,
+    deleteOpening,
+    deleteStair,
+    deleteWall,
+    deleteRoom,
+    copyToClipboard,
+    pasteFromClipboard,
+    duplicateFurniture,
+    duplicateOpening,
+    duplicateStair,
+    duplicateWall,
+    updateFurniture,
+    updateStair,
+  ]);
 
   const exitToOutside = () => {
     setView3DOptions((o) => ({
@@ -290,6 +421,9 @@ export function App() {
                   setSelectedOpeningId={setSelectedOpeningId}
                   selectedStairId={selectedStairId}
                   setSelectedStairId={setSelectedStairId}
+                  selectedFurnitureId={selectedFurnitureId}
+                  setSelectedFurnitureId={setSelectedFurnitureId}
+                  onOpenContextMenu={setContextMenuTarget}
                 />
               </Suspense>
             )}
@@ -311,6 +445,7 @@ export function App() {
                   onExitWalk={exitToOutside}
                   selectedFurnitureId={selectedFurnitureId}
                   onSelectFurniture={setSelectedFurnitureId}
+                  onOpenContextMenu={setContextMenuTarget}
                 />
               </Suspense>
             )}
@@ -427,6 +562,22 @@ export function App() {
           />
         )}
       </Suspense>
+
+      <ContextMenu
+        target={contextMenuTarget}
+        onClose={() => setContextMenuTarget(null)}
+        onSelectTarget={(kind, id) => {
+          setSelectedWallId(kind === 'wall' ? id : null);
+          setSelectedRoomId(kind === 'room' ? id : null);
+          setSelectedOpeningId(
+            kind === 'door' || kind === 'window' || kind === 'opening' ? id : null
+          );
+          setSelectedStairId(kind === 'stair' ? id : null);
+          setSelectedFurnitureId(kind === 'furniture' ? id : null);
+        }}
+        onOpenStairCatalogue={() => setStairModalOpen(true)}
+        onToast={showToast}
+      />
 
       {toast && <div className="studio-toast">{toast}</div>}
     </div>

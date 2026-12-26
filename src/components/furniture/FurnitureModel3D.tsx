@@ -10,6 +10,7 @@ interface FurnitureModel3DProps {
   onSelect?: (id: string) => void;
   onStartDrag?: (id: string, hitPoint: { x: number; z: number }, baseY: number) => void;
   onStartRotate?: (id: string, baseY: number) => void;
+  onContextMenu?: (id: string, clientX: number, clientY: number) => void;
 }
 
 function inferArchetype(item: FurnitureItem): string {
@@ -31,6 +32,7 @@ export const FurnitureModel3D = memo(function FurnitureModel3D({
   onSelect,
   onStartDrag,
   onStartRotate,
+  onContextMenu,
 }: FurnitureModel3DProps) {
   if (item.hidden) return null;
 
@@ -486,6 +488,13 @@ export const FurnitureModel3D = memo(function FurnitureModel3D({
       rotation={[0, rad, 0]}
       onClick={handleClick}
       onPointerDown={handlePointerDown}
+      onContextMenu={(e) => {
+        if (onContextMenu) {
+          e.stopPropagation();
+          e.nativeEvent.preventDefault();
+          onContextMenu(item.id, e.nativeEvent.clientX, e.nativeEvent.clientY);
+        }
+      }}
     >
       {renderBody()}
       {(selected || hasWarning) && (

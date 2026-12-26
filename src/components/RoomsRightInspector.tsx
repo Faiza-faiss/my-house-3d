@@ -1,4 +1,4 @@
-import { RotateCw, Sparkles, Trash2 } from 'lucide-react';
+import { Copy, Eraser, FlipHorizontal, RotateCw, Scissors, Sparkles, Trash2 } from 'lucide-react';
 import {
   STAIR_COLORS,
   STAIR_MATERIALS,
@@ -42,13 +42,18 @@ export function RoomsRightInspector({
   const {
     project,
     updateWall,
+    splitWall,
+    eraseWallPart,
+    duplicateWall,
     deleteWall,
     renameRoom,
     deleteRoom,
     updateRoomMaterials,
     updateOpening,
+    duplicateOpening,
     deleteOpening,
     updateStair,
+    duplicateStair,
     deleteStair,
     pushHistory,
   } = useHouseStore();
@@ -151,6 +156,38 @@ export function RoomsRightInspector({
               }
             >
               Inner
+            </button>
+          </div>
+          <div className="btn-row wrap">
+            <button
+              type="button"
+              className="btn-secondary icon-text-btn"
+              onClick={() => {
+                const nid = splitWall(selectedWall.id, 0.5);
+                if (nid) setSelectedWallId(nid);
+              }}
+            >
+              <Scissors size={13} /> Split
+            </button>
+            <button
+              type="button"
+              className="btn-secondary icon-text-btn"
+              onClick={() => {
+                eraseWallPart(selectedWall.id, 0.35, 0.65);
+                setSelectedWallId(null);
+              }}
+            >
+              <Eraser size={13} /> Erase Mid
+            </button>
+            <button
+              type="button"
+              className="btn-secondary icon-text-btn"
+              onClick={() => {
+                const nid = duplicateWall(selectedWall.id);
+                if (nid) setSelectedWallId(nid);
+              }}
+            >
+              <Copy size={13} /> Duplicate
             </button>
           </div>
         </section>
@@ -275,6 +312,47 @@ export function RoomsRightInspector({
               }
             />
           </div>
+          <div className="btn-row wrap">
+            {selectedOpening.type === 'door' && (
+              <button
+                type="button"
+                className="btn-secondary icon-text-btn"
+                onClick={() =>
+                  updateOpening(
+                    selectedOpening.id,
+                    { swing: selectedOpening.swing === 'left' ? 'right' : 'left' },
+                    true
+                  )
+                }
+              >
+                <FlipHorizontal size={13} /> Flip Swing
+              </button>
+            )}
+            {selectedOpening.type === 'window' && (
+              <select
+                className="unit-select"
+                value={selectedOpening.styleVariant ?? 'sliding'}
+                onChange={(e) =>
+                  updateOpening(selectedOpening.id, { styleVariant: e.target.value }, true)
+                }
+                aria-label="Window type"
+              >
+                <option value="sliding">Sliding</option>
+                <option value="casement">Casement</option>
+                <option value="fixed">Fixed</option>
+              </select>
+            )}
+            <button
+              type="button"
+              className="btn-secondary icon-text-btn"
+              onClick={() => {
+                const nid = duplicateOpening(selectedOpening.id);
+                if (nid) setSelectedOpeningId(nid);
+              }}
+            >
+              <Copy size={13} /> Duplicate
+            </button>
+          </div>
         </section>
       )}
 
@@ -326,15 +404,27 @@ export function RoomsRightInspector({
               onChangeM={(l) => updateStair(selectedStair.id, { lengthM: l }, true)}
             />
           </div>
-          <button
-            type="button"
-            className="btn-secondary icon-text-btn"
-            onClick={() =>
-              updateStair(selectedStair.id, { rotationDeg: (selectedStair.rotationDeg + 90) % 360 }, true)
-            }
-          >
-            <RotateCw size={14} /> Rotate 90°
-          </button>
+          <div className="btn-row">
+            <button
+              type="button"
+              className="btn-secondary icon-text-btn"
+              onClick={() =>
+                updateStair(selectedStair.id, { rotationDeg: (selectedStair.rotationDeg + 90) % 360 }, true)
+              }
+            >
+              <RotateCw size={14} /> Rotate 90°
+            </button>
+            <button
+              type="button"
+              className="btn-secondary icon-text-btn"
+              onClick={() => {
+                const nid = duplicateStair(selectedStair.id);
+                if (nid) setSelectedStairId(nid);
+              }}
+            >
+              <Copy size={14} /> Duplicate
+            </button>
+          </div>
           <div className="grid-2">
             <div className="field-group">
               <span className="field-label">Material</span>

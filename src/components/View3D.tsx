@@ -28,6 +28,7 @@ import { formatArea } from '../utils/units';
 import { isInsideStair, resolveWalkCollision } from '../utils/walkCollision';
 import { FurnitureModel3D } from './furniture/FurnitureModel3D';
 import { StaircaseModel3D } from './stairs/StaircaseModel3D';
+import type { ContextTarget } from './ContextMenu';
 import type { View3DOptions } from './View3DSidebar';
 
 interface View3DProps {
@@ -38,6 +39,7 @@ interface View3DProps {
   onExitWalk: () => void;
   selectedFurnitureId?: string | null;
   onSelectFurniture?: (id: string | null) => void;
+  onOpenContextMenu?: (target: ContextTarget) => void;
 }
 
 function createPolygonGeometry(vertices: Point2D[], depth: number): THREE.ExtrudeGeometry {
@@ -226,6 +228,7 @@ const Floor3D = memo(function Floor3D({
   onSelectFurniture,
   onStartDragFurniture,
   onStartRotateFurniture,
+  onOpenContextMenu,
 }: {
   floor: FloorPlan;
   baseY: number;
@@ -241,6 +244,7 @@ const Floor3D = memo(function Floor3D({
   onSelectFurniture?: (id: string | null) => void;
   onStartDragFurniture?: (id: string, hit: { x: number; z: number }, baseY: number) => void;
   onStartRotateFurniture?: (id: string, baseY: number) => void;
+  onOpenContextMenu?: (target: ContextTarget) => void;
 }) {
   const slabGeos = useMemo(
     () =>
@@ -357,6 +361,10 @@ const Floor3D = memo(function Floor3D({
               onSelect={(id) => onSelectFurniture?.(id)}
               onStartDrag={onStartDragFurniture}
               onStartRotate={onStartRotateFurniture}
+              onContextMenu={(id, cx, cy) => {
+                onSelectFurniture?.(id);
+                onOpenContextMenu?.({ kind: 'furniture', id, x: cx, y: cy });
+              }}
             />
           );
         })}
@@ -667,6 +675,7 @@ export function View3D({
   onExitWalk,
   selectedFurnitureId,
   onSelectFurniture,
+  onOpenContextMenu,
 }: View3DProps) {
   const { project, setActiveFloor, updateFurniture, pushHistory } = useHouseStore();
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -972,6 +981,7 @@ export function View3D({
               onSelectFurniture={onSelectFurniture}
               onStartDragFurniture={handleStartDragFurniture}
               onStartRotateFurniture={handleStartRotateFurniture}
+              onOpenContextMenu={onOpenContextMenu}
             />
           );
         })}

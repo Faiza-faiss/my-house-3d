@@ -69,6 +69,7 @@ export interface Opening {
   heightM: number;
   sillHeightM: number;
   swing: 'left' | 'right' | 'none';
+  styleVariant?: string;
 }
 
 export type StairCategory =

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Circle, Group, Label, Layer, Line, Rect, Stage, Tag, Text } from 'react-konva';
+import { Arc, Circle, Group, Label, Layer, Line, Rect, Stage, Tag, Text } from 'react-konva';
 import type Konva from 'konva';
 import { Maximize, ZoomIn, ZoomOut } from 'lucide-react';
 import { useHouseStore } from '../store/useHouseStore';
@@ -7,6 +7,7 @@ import type { Point2D } from '../types/house';
 import { distance2D, getBoundingBox, getBuildableRect, getPlotVertices, polygonAreaSqM } from '../utils/geometry';
 import { formatArea, formatLength, parseLengthInput } from '../utils/units';
 import { simplifyFreehandToWalls, snapPoint, type SnapResult } from '../utils/wallGeometry';
+import type { ContextTarget } from './ContextMenu';
 import type { DrawTool } from './RoomsSidebar';
 
 interface RoomsEditor2DProps {
@@ -21,6 +22,9 @@ interface RoomsEditor2DProps {
   setSelectedOpeningId: (id: string | null) => void;
   selectedStairId: string | null;
   setSelectedStairId: (id: string | null) => void;
+  selectedFurnitureId?: string | null;
+  setSelectedFurnitureId?: (id: string | null) => void;
+  onOpenContextMenu?: (target: ContextTarget) => void;
 }
 
 export function RoomsEditor2D({
@@ -35,6 +39,9 @@ export function RoomsEditor2D({
   setSelectedOpeningId,
   selectedStairId,
   setSelectedStairId,
+  selectedFurnitureId,
+  setSelectedFurnitureId,
+  onOpenContextMenu,
 }: RoomsEditor2DProps) {
   const {
     project,
@@ -44,6 +51,7 @@ export function RoomsEditor2D({
     addOpening,
     addStair,
     updateStair,
+    updateFurniture,
     pushHistory,
   } = useHouseStore();
   const floor = project.floors[project.activeFloorIndex] ?? project.floors[0];
@@ -132,6 +140,7 @@ export function RoomsEditor2D({
         setSelectedRoomId(null);
         setSelectedOpeningId(null);
         setSelectedStairId(null);
+        setSelectedFurnitureId?.(null);
         const pos = stage.getPointerPosition();
         if (pos) {
           setIsPanning(true);
@@ -453,8 +462,26 @@ export function RoomsEditor2D({
                 onClick={() => {
                   if (tool === 'select') {
                     setSelectedWallId(null);
+                    setSelectedOpeningId(null);
+                    setSelectedStairId(null);
+                    setSelectedFurnitureId?.(null);
                     setSelectedRoomId(room.id);
                   }
+                }}
+                onContextMenu={(ev) => {
+                  ev.evt.preventDefault();
+                  ev.cancelBubble = true;
+                  setSelectedWallId(null);
+                  setSelectedOpeningId(null);
+                  setSelectedStairId(null);
+                  setSelectedFurnitureId?.(null);
+                  setSelectedRoomId(room.id);
+                  onOpenContextMenu?.({
+                    kind: 'room',
+                    id: room.id,
+                    x: ev.evt.clientX,
+                    y: ev.evt.clientY,
+                  });
                 }}
               >
                 <Line
@@ -504,8 +531,24 @@ export function RoomsEditor2D({
                     setSelectedWallId(null);
                     setSelectedRoomId(null);
                     setSelectedOpeningId(null);
+                    setSelectedFurnitureId?.(null);
                     setSelectedStairId(st.id);
                   }
+                }}
+                onContextMenu={(ev) => {
+                  ev.evt.preventDefault();
+                  ev.cancelBubble = true;
+                  setSelectedWallId(null);
+                  setSelectedRoomId(null);
+                  setSelectedOpeningId(null);
+                  setSelectedFurnitureId?.(null);
+                  setSelectedStairId(st.id);
+                  onOpenContextMenu?.({
+                    kind: 'stair',
+                    id: st.id,
+                    x: ev.evt.clientX,
+                    y: ev.evt.clientY,
+                  });
                 }}
               >
                 <Rect
@@ -542,6 +585,85 @@ export function RoomsEditor2D({
             );
           })}
 
+          {/* Furniture Footprints in 2D (synced with 3D) */}
+          {floor.furniture.map((item) => {
+            if (item.hidden) return null;
+            const fx = item.position.x * ppm + pan.x;
+            const fz = item.position.z * ppm + pan.y;
+            const fw = item.sizeM.width * ppm;
+            const fd = item.sizeM.depth * ppm;
+            const isSel = item.id === selectedFurnitureId;
+            return (
+              <Group
+                key={item.id}
+                x={fx}
+                y={fz}
+                rotation={item.rotationDeg}
+                draggable={tool === 'select' && !item.locked}
+                onDragStart={() => pushHistory()}
+                onDragEnd={(ev) => {
+                  const pt = stageToMeters(ev.target.x(), ev.target.y());
+                  updateFurniture(
+                    item.id,
+                    {
+                      position: {
+                        x: Math.round(pt.x * 20) / 20,
+                        y: 0,
+                        z: Math.round(pt.y * 20) / 20,
+                      },
+                    },
+                    false
+                  );
+                }}
+                onClick={(ev) => {
+                  if (tool === 'select') {
+                    ev.cancelBubble = true;
+                    setSelectedWallId(null);
+                    setSelectedRoomId(null);
+                    setSelectedOpeningId(null);
+                    setSelectedStairId(null);
+                    setSelectedFurnitureId?.(item.id);
+                  }
+                }}
+                onContextMenu={(ev) => {
+                  ev.evt.preventDefault();
+                  ev.cancelBubble = true;
+                  setSelectedWallId(null);
+                  setSelectedRoomId(null);
+                  setSelectedOpeningId(null);
+                  setSelectedStairId(null);
+                  setSelectedFurnitureId?.(item.id);
+                  onOpenContextMenu?.({
+                    kind: 'furniture',
+                    id: item.id,
+                    x: ev.evt.clientX,
+                    y: ev.evt.clientY,
+                  });
+                }}
+              >
+                <Rect
+                  x={-fw / 2}
+                  y={-fd / 2}
+                  width={fw}
+                  height={fd}
+                  cornerRadius={3}
+                  fill={isSel ? 'rgba(37, 99, 235, 0.28)' : 'rgba(100, 116, 139, 0.22)'}
+                  stroke={isSel ? '#2563eb' : '#475569'}
+                  strokeWidth={isSel ? 2 : 1}
+                />
+                <Text
+                  x={-fw / 2}
+                  y={-5}
+                  width={fw}
+                  align="center"
+                  text={item.name}
+                  fontSize={9}
+                  fill="#0f172a"
+                />
+              </Group>
+            );
+          })}
+
           {floor.walls.map((wall) => {
             const s = toPx(wall.start);
             const e = toPx(wall.end);
@@ -561,11 +683,30 @@ export function RoomsEditor2D({
                   strokeWidth={Math.max(4, wall.thicknessM * ppm)}
                   lineCap="round"
                   hitStrokeWidth={18}
-                  onClick={() => {
+                  onClick={(ev) => {
                     if (tool === 'select') {
+                      ev.cancelBubble = true;
                       setSelectedRoomId(null);
+                      setSelectedOpeningId(null);
+                      setSelectedStairId(null);
+                      setSelectedFurnitureId?.(null);
                       setSelectedWallId(wall.id);
                     }
+                  }}
+                  onContextMenu={(ev) => {
+                    ev.evt.preventDefault();
+                    ev.cancelBubble = true;
+                    setSelectedRoomId(null);
+                    setSelectedOpeningId(null);
+                    setSelectedStairId(null);
+                    setSelectedFurnitureId?.(null);
+                    setSelectedWallId(wall.id);
+                    onOpenContextMenu?.({
+                      kind: 'wall',
+                      id: wall.id,
+                      x: ev.evt.clientX,
+                      y: ev.evt.clientY,
+                    });
                   }}
                 />
                 {wallOpenings.map((op) => {
@@ -574,31 +715,65 @@ export function RoomsEditor2D({
                   const ox2 = (wall.start.x + dx * (op.offsetM + op.widthM)) * ppm + pan.x;
                   const oy2 = (wall.start.y + dy * (op.offsetM + op.widthM)) * ppm + pan.y;
                   const isOpSel = op.id === selectedOpeningId;
+                  const wallAngleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+                  const swingRot =
+                    op.swing === 'right' ? wallAngleDeg + 90 : wallAngleDeg;
                   return (
-                    <Line
-                      key={op.id}
-                      points={[ox1, oy1, ox2, oy2]}
-                      stroke={
-                        isOpSel
-                          ? '#2563eb'
-                          : op.type === 'door'
-                            ? '#b45309'
-                            : op.type === 'window'
-                              ? '#0284c7'
-                              : '#10b981'
-                      }
-                      strokeWidth={Math.max(6, wall.thicknessM * ppm + 2)}
-                      hitStrokeWidth={18}
-                      onClick={(ev) => {
-                        if (tool === 'select') {
+                    <Group key={op.id}>
+                      <Line
+                        points={[ox1, oy1, ox2, oy2]}
+                        stroke={
+                          isOpSel
+                            ? '#2563eb'
+                            : op.type === 'door'
+                              ? '#b45309'
+                              : op.type === 'window'
+                                ? '#0284c7'
+                                : '#10b981'
+                        }
+                        strokeWidth={Math.max(6, wall.thicknessM * ppm + 2)}
+                        hitStrokeWidth={18}
+                        onClick={(ev) => {
+                          if (tool === 'select') {
+                            ev.cancelBubble = true;
+                            setSelectedWallId(null);
+                            setSelectedRoomId(null);
+                            setSelectedStairId(null);
+                            setSelectedFurnitureId?.(null);
+                            setSelectedOpeningId(op.id);
+                          }
+                        }}
+                        onContextMenu={(ev) => {
+                          ev.evt.preventDefault();
                           ev.cancelBubble = true;
                           setSelectedWallId(null);
                           setSelectedRoomId(null);
                           setSelectedStairId(null);
+                          setSelectedFurnitureId?.(null);
                           setSelectedOpeningId(op.id);
-                        }
-                      }}
-                    />
+                          onOpenContextMenu?.({
+                            kind: op.type,
+                            id: op.id,
+                            x: ev.evt.clientX,
+                            y: ev.evt.clientY,
+                          });
+                        }}
+                      />
+                      {op.type === 'door' && (
+                        <Arc
+                          x={op.swing === 'right' ? ox2 : ox1}
+                          y={op.swing === 'right' ? oy2 : oy1}
+                          innerRadius={0}
+                          outerRadius={op.widthM * ppm}
+                          angle={90}
+                          rotation={swingRot}
+                          stroke={isOpSel ? '#2563eb' : 'rgba(180, 83, 9, 0.55)'}
+                          strokeWidth={1.2}
+                          dash={[3, 3]}
+                          listening={false}
+                        />
+                      )}
+                    </Group>
                   );
                 })}
                 <Label x={midX} y={midY - 10}>
