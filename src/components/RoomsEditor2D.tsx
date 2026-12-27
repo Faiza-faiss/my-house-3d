@@ -33,6 +33,7 @@ interface RoomsEditor2DProps {
   selectedRoomVertexIdx?: number | null;
   setSelectedRoomVertexIdx?: (idx: number | null) => void;
   roomPreviewVertices?: Point2D[] | null;
+  onRoomCreated?: (roomId: string) => void;
   onOpenContextMenu?: (target: ContextTarget) => void;
 }
 
@@ -57,6 +58,7 @@ export function RoomsEditor2D({
   selectedRoomVertexIdx,
   setSelectedRoomVertexIdx,
   roomPreviewVertices,
+  onRoomCreated,
   onOpenContextMenu,
 }: RoomsEditor2DProps) {
   const {
@@ -258,7 +260,13 @@ export function RoomsEditor2D({
               undefined,
               wallKind === 'outer'
             );
+            setSelectedWallId(null);
+            setSelectedOpeningId(null);
+            setSelectedStairId(null);
+            setSelectedFurnitureId?.(null);
+            setSelectedBalconyId?.(null);
             setSelectedRoomId(id);
+            onRoomCreated?.(id);
           }
         } else {
           if (distance2D(drawStart, snapped.point) >= 0.1) {
@@ -318,7 +326,13 @@ export function RoomsEditor2D({
       const { vertices, closed } = simplifyFreehandToWalls(freehandPts, 0.25);
       if (closed && vertices.length >= 3) {
         const id = addRoomWithWalls(vertices, undefined, wallKind === 'outer');
+        setSelectedWallId(null);
+        setSelectedOpeningId(null);
+        setSelectedStairId(null);
+        setSelectedFurnitureId?.(null);
+        setSelectedBalconyId?.(null);
         setSelectedRoomId(id);
+        onRoomCreated?.(id);
       } else if (vertices.length >= 2) {
         for (let i = 0; i < vertices.length - 1; i++) {
           addWall(vertices[i], vertices[i + 1], wallKind === 'outer');

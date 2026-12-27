@@ -282,6 +282,52 @@ interface HouseStoreState {
   ) => void;
 }
 
+function wallBelongsToRoomEdges(wall: Wall, room: Room): boolean {
+  const wLen = distance2D(wall.start, wall.end);
+  if (wLen < 1e-4) return false;
+  const wdx = (wall.end.x - wall.start.x) / wLen;
+  const wdy = (wall.end.y - wall.start.y) / wLen;
+  const mx = (wall.start.x + wall.end.x) / 2;
+  const my = (wall.start.y + wall.end.y) / 2;
+
+  const verts = room.vertices;
+  for (let i = 0; i < verts.length; i++) {
+    const a = verts[i];
+    const b = verts[(i + 1) % verts.length];
+    const eLen = distance2D(a, b);
+    if (eLen < 1e-4) continue;
+    const edx = (b.x - a.x) / eLen;
+    const edy = (b.y - a.y) / eLen;
+    const dot = Math.abs(wdx * edx + wdy * edy);
+    if (dot < 0.96) continue;
+    const perp = Math.abs((mx - a.x) * edy - (my - a.y) * edx);
+    if (perp > 0.15) continue;
+    const proj = (mx - a.x) * edx + (my - a.y) * edy;
+    if (proj >= -0.15 && proj <= eLen + 0.15) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function removeRoomAndOwnedWalls(floor: FloorPlan, roomId: string): FloorPlan {
+  const targetRoom = floor.rooms.find((r) => r.id === roomId);
+  if (!targetRoom) return floor;
+  const remainingRooms = floor.rooms.filter((r) => r.id !== roomId);
+  const nextWalls = floor.walls.filter((w) => {
+    if (!wallBelongsToRoomEdges(w, targetRoom)) return true;
+    return remainingRooms.some((r) => wallBelongsToRoomEdges(w, r));
+  });
+  const keptWallIds = new Set(nextWalls.map((w) => w.id));
+  const nextOpenings = floor.openings.filter((o) => keptWallIds.has(o.wallId));
+  return {
+    ...floor,
+    rooms: remainingRooms,
+    walls: nextWalls,
+    openings: nextOpenings,
+  };
+}
+
 export const useHouseStore = create<HouseStoreState>((set) => ({
   project: createDefaultProject(),
   activeStep: 'plot',
@@ -756,13 +802,10 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
   deleteRoom: (roomId) =>
     set((s) => {
       const floorIdx = s.project.activeFloorIndex;
+      const target = s.project.floors[floorIdx]?.rooms.find((r) => r.id === roomId);
+      if (!target || target.locked) return s;
       const nextFloors = s.project.floors.map((f, i) =>
-        i === floorIdx
-          ? {
-              ...f,
-              rooms: f.rooms.filter((r) => r.id !== roomId),
-            }
-          : f
+        i === floorIdx ? removeRoomAndOwnedWalls(f, roomId) : f
       );
       return {
         undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
@@ -2089,7 +2132,12 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
             if (op && !op.locked) f.openings = f.openings.filter((x) => x.id !== entry.id);
           } else if (entry.kind === 'room') {
             const r = f.rooms.find((x) => x.id === entry.id);
-            if (r && !r.locked) f.rooms = f.rooms.filter((x) => x.id !== entry.id);
+            if (r && !r.locked) {
+              const updated = removeRoomAndOwnedWalls(f, entry.id);
+              f.rooms = updated.rooms;
+              f.walls = updated.walls;
+              f.openings = updated.openings;
+            }
           } else if (entry.kind === 'stair') {
             const st = f.stairs.find((x) => x.id === entry.id);
             if (st && !st.locked) f.stairs = f.stairs.filter((x) => x.id !== entry.id);

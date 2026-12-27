@@ -678,6 +678,10 @@ export function App() {
                   selectedRoomVertexIdx={selectedRoomVertexIdx}
                   setSelectedRoomVertexIdx={setSelectedRoomVertexIdx}
                   roomPreviewVertices={roomPreviewVertices}
+                  onRoomCreated={() => {
+                    setTool('select');
+                    setRightOpen(true);
+                  }}
                   onOpenContextMenu={setContextMenuTarget}
                 />
               </Suspense>
