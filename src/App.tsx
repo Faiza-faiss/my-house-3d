@@ -756,7 +756,34 @@ export function App() {
                 onRoomPreview={setRoomPreviewVertices}
               />
             )}
-            {activeStep === 'view3d' && <PlotRightInspector />}
+            {activeStep === 'view3d' &&
+              (selectedFurnitureId ? (
+                <TabbedFurnitureInspector
+                  selectedFurnitureId={selectedFurnitureId}
+                  setSelectedFurnitureId={setSelectedFurnitureId}
+                />
+              ) : selectedBalconyId ||
+                selectedRoomId ||
+                selectedStairId ||
+                selectedWallId ||
+                selectedOpeningId ? (
+                <RoomsRightInspector
+                  selectedWallId={selectedWallId}
+                  setSelectedWallId={setSelectedWallId}
+                  selectedRoomId={selectedRoomId}
+                  setSelectedRoomId={setSelectedRoomId}
+                  selectedOpeningId={selectedOpeningId}
+                  setSelectedOpeningId={setSelectedOpeningId}
+                  selectedStairId={selectedStairId}
+                  setSelectedStairId={setSelectedStairId}
+                  selectedBalconyId={selectedBalconyId}
+                  setSelectedBalconyId={setSelectedBalconyId}
+                  onOpenStairCatalogue={() => setStairModalOpen(true)}
+                  onRoomPreview={setRoomPreviewVertices}
+                />
+              ) : (
+                <PlotRightInspector />
+              ))}
             {activeStep === 'furnish' && (
               <TabbedFurnitureInspector
                 selectedFurnitureId={selectedFurnitureId}

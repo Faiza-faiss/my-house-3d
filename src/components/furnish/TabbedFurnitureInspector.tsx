@@ -18,6 +18,7 @@ import { useHouseStore } from '../../store/useHouseStore';
 import type { FurnitureMaterialFinish, FurnitureStyle } from '../../types/house';
 import { checkFurnitureWarnings } from '../../utils/furnitureCollision';
 import { formatLength } from '../../utils/units';
+import { CopyToFloorAboveControl } from '../CopyToFloorAboveControl';
 import { LengthInput } from '../LengthInput';
 
 const COLOR_SWATCHES = [
@@ -148,6 +149,13 @@ export function TabbedFurnitureInspector({
                 </button>
               </div>
             </div>
+
+            <CopyToFloorAboveControl
+              kind="furniture"
+              objectId={selected.id}
+              objectLabel={selected.name}
+              summaryText={`${formatLength(selected.sizeM.width, units.length)} × ${formatLength(selected.sizeM.depth, units.length)} × ${formatLength(selected.sizeM.height, units.length)}`}
+            />
 
             {/* Organized Property Tabs */}
             <div className="segmented-control">

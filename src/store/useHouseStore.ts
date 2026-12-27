@@ -156,6 +156,15 @@ interface HouseStoreState {
     roomId: string,
     createFloorIfMissing?: boolean
   ) => { copiedRoomId: string; targetFloorIndex: number } | null;
+  copyObjectToFloorAbove: (
+    kind: 'room' | 'wall' | 'opening' | 'balcony' | 'stair' | 'furniture',
+    id: string,
+    options?: {
+      createFloorIfMissing?: boolean;
+      includeBoundaryWalls?: boolean;
+      includeWallOpenings?: boolean;
+    }
+  ) => { copiedId: string; targetFloorIndex: number } | null;
 
   // Stage (c): 3D Structure
   setCompoundWall: (patch: Partial<CompoundWallConfig>) => void;
@@ -818,7 +827,79 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
       const targetFloor = nextFloors[targetIdx];
       let targetWalls = [...targetFloor.walls];
 
-      // Match source wall styles along each room edge so wall thickness/paint are preserved
+      const verts = sourceRoom.vertices;
+      for (let i = 0; i < verts.length; i++) {
+        const a = verts[i];
+        const b = verts[(i + 1) % verts.length];
+        if (distance2D(a, b) < 0.05) continue;
+        const wallToAdd: Wall = {
+          id: nextId('wall'),
+          start: { ...a },
+          end: { ...b },
+          thicknessM: s.project.plot.outerWallThicknessM,
+          isOuter: true,
+          paintColor: '#f8fafc',
+          materialId: 'painted_plaster',
+        };
+        targetWalls = mergeWallIntoList(targetWalls, wallToAdd, () => nextId('wall'));
+      }
+
+      const newRoomId = nextId('room');
+      const copiedRoom: Room = {
+        ...JSON.parse(JSON.stringify(sourceRoom)),
+        id: newRoomId,
+        vertices: sourceRoom.vertices.map((v) => ({ ...v })),
+        locked: false,
+      };
+
+      nextFloors[targetIdx] = {
+        ...targetFloor,
+        walls: targetWalls,
+        rooms: [...targetFloor.rooms, copiedRoom],
+      };
+      result = { copiedRoomId: newRoomId, targetFloorIndex: targetIdx };
+
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          plot: {
+            ...s.project.plot,
+            defaultFloorsCount: Math.max(s.project.plot.defaultFloorsCount, nextFloors.length),
+          },
+          floors: nextFloors,
+          updatedAt: Date.now(),
+        },
+      };
+    });
+    return result;
+  },
+
+  copyObjectToFloorAbove: (kind, id, options = {}) => {
+    const {
+      createFloorIfMissing = false,
+      includeBoundaryWalls = true,
+      includeWallOpenings = false,
+    } = options;
+    let result: { copiedId: string; targetFloorIndex: number } | null = null;
+
+    set((s) => {
+      const currIdx = s.project.activeFloorIndex;
+      const targetIdx = currIdx + 1;
+      if (targetIdx >= 5) return s;
+
+      const sourceFloor = s.project.floors[currIdx];
+      if (!sourceFloor) return s;
+
+      const nextFloors = cloneFloors(s.project.floors);
+      if (targetIdx >= nextFloors.length) {
+        if (!createFloorIfMissing) return s;
+        nextFloors.push(createDefaultFloor(targetIdx, sourceFloor.heightM));
+      }
+
+      const targetFloor = nextFloors[targetIdx];
+
       const findSourceWallStyle = (a: Point2D, b: Point2D) => {
         const edgeLen = distance2D(a, b);
         if (edgeLen < 1e-4) return null;
@@ -844,39 +925,152 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
         return null;
       };
 
-      const verts = sourceRoom.vertices;
-      for (let i = 0; i < verts.length; i++) {
-        const a = verts[i];
-        const b = verts[(i + 1) % verts.length];
-        if (distance2D(a, b) < 0.05) continue;
-        const matched = findSourceWallStyle(a, b);
-        const wallToAdd: Wall = {
-          id: nextId('wall'),
-          start: { ...a },
-          end: { ...b },
-          thicknessM: matched?.thicknessM ?? s.project.plot.outerWallThicknessM,
-          isOuter: matched?.isOuter ?? true,
-          paintColor: matched?.paintColor ?? '#f8fafc',
-          materialId: matched?.materialId ?? 'painted_plaster',
+      if (kind === 'room') {
+        const sourceRoom = sourceFloor.rooms.find((r) => r.id === id);
+        if (!sourceRoom) return s;
+
+        let targetWalls = [...targetFloor.walls];
+        if (includeBoundaryWalls) {
+          const verts = sourceRoom.vertices;
+          for (let i = 0; i < verts.length; i++) {
+            const a = verts[i];
+            const b = verts[(i + 1) % verts.length];
+            if (distance2D(a, b) < 0.05) continue;
+            const matched = findSourceWallStyle(a, b);
+            const wallToAdd: Wall = {
+              id: nextId('wall'),
+              start: { ...a },
+              end: { ...b },
+              thicknessM: matched?.thicknessM ?? s.project.plot.outerWallThicknessM,
+              isOuter: matched?.isOuter ?? true,
+              paintColor: matched?.paintColor ?? '#f8fafc',
+              materialId: matched?.materialId ?? 'painted_plaster',
+            };
+            targetWalls = mergeWallIntoList(targetWalls, wallToAdd, () => nextId('wall'));
+          }
+        }
+
+        const newRoomId = nextId('room');
+        const copiedRoom: Room = {
+          ...JSON.parse(JSON.stringify(sourceRoom)),
+          id: newRoomId,
+          vertices: sourceRoom.vertices.map((v) => ({ ...v })),
+          locked: false,
         };
-        targetWalls = mergeWallIntoList(targetWalls, wallToAdd, () => nextId('wall'));
+
+        nextFloors[targetIdx] = {
+          ...targetFloor,
+          walls: targetWalls,
+          rooms: [...targetFloor.rooms, copiedRoom],
+        };
+        result = { copiedId: newRoomId, targetFloorIndex: targetIdx };
+      } else if (kind === 'wall') {
+        const sourceWall = sourceFloor.walls.find((w) => w.id === id);
+        if (!sourceWall) return s;
+        const newWallId = nextId('wall');
+        const wallClone: Wall = {
+          ...JSON.parse(JSON.stringify(sourceWall)),
+          id: newWallId,
+          locked: false,
+        };
+        const targetWalls = [...targetFloor.walls, wallClone];
+        const copiedOpenings = includeWallOpenings
+          ? sourceFloor.openings
+              .filter((o) => o.wallId === sourceWall.id)
+              .map((o) => ({
+                ...JSON.parse(JSON.stringify(o)),
+                id: nextId(o.type),
+                wallId: newWallId,
+                locked: false,
+              }))
+          : [];
+        nextFloors[targetIdx] = {
+          ...targetFloor,
+          walls: targetWalls,
+          openings: [...targetFloor.openings, ...copiedOpenings],
+        };
+        result = { copiedId: newWallId, targetFloorIndex: targetIdx };
+      } else if (kind === 'opening') {
+        const sourceOpening = sourceFloor.openings.find((o) => o.id === id);
+        if (!sourceOpening) return s;
+        const hostWall = sourceFloor.walls.find((w) => w.id === sourceOpening.wallId);
+        if (!hostWall) return s;
+
+        let targetHostWall = targetFloor.walls.find(
+          (w) =>
+            (distance2D(w.start, hostWall.start) < 0.25 &&
+              distance2D(w.end, hostWall.end) < 0.25) ||
+            (distance2D(w.start, hostWall.end) < 0.25 &&
+              distance2D(w.end, hostWall.start) < 0.25)
+        );
+        const nextTargetWalls = [...targetFloor.walls];
+        if (!targetHostWall) {
+          targetHostWall = {
+            ...JSON.parse(JSON.stringify(hostWall)),
+            id: nextId('wall'),
+            locked: false,
+          };
+          nextTargetWalls.push(targetHostWall!);
+        }
+
+        const newOpId = nextId(sourceOpening.type);
+        const copiedOp: Opening = {
+          ...JSON.parse(JSON.stringify(sourceOpening)),
+          id: newOpId,
+          wallId: targetHostWall!.id,
+          locked: false,
+        };
+        nextFloors[targetIdx] = {
+          ...targetFloor,
+          walls: nextTargetWalls,
+          openings: [...targetFloor.openings, copiedOp],
+        };
+        result = { copiedId: newOpId, targetFloorIndex: targetIdx };
+      } else if (kind === 'balcony') {
+        const sourceBalcony = (sourceFloor.balconies ?? []).find((b) => b.id === id);
+        if (!sourceBalcony) return s;
+        const newBalId = nextId('balcony');
+        const copiedBalcony: Balcony = {
+          ...JSON.parse(JSON.stringify(sourceBalcony)),
+          id: newBalId,
+          locked: false,
+        };
+        nextFloors[targetIdx] = {
+          ...targetFloor,
+          balconies: [...(targetFloor.balconies ?? []), copiedBalcony],
+        };
+        result = { copiedId: newBalId, targetFloorIndex: targetIdx };
+      } else if (kind === 'stair') {
+        const sourceStair = sourceFloor.stairs.find((st) => st.id === id);
+        if (!sourceStair) return s;
+        const newStairId = nextId('stair');
+        const copiedStair: Stair = {
+          ...JSON.parse(JSON.stringify(sourceStair)),
+          id: newStairId,
+          locked: false,
+        };
+        nextFloors[targetIdx] = {
+          ...targetFloor,
+          stairs: [...targetFloor.stairs, copiedStair],
+        };
+        result = { copiedId: newStairId, targetFloorIndex: targetIdx };
+      } else if (kind === 'furniture') {
+        const sourceItem = sourceFloor.furniture.find((f) => f.id === id);
+        if (!sourceItem) return s;
+        const newFurnId = nextId('furn');
+        const copiedFurn: FurnitureItem = {
+          ...JSON.parse(JSON.stringify(sourceItem)),
+          id: newFurnId,
+          locked: false,
+        };
+        nextFloors[targetIdx] = {
+          ...targetFloor,
+          furniture: [...targetFloor.furniture, copiedFurn],
+        };
+        result = { copiedId: newFurnId, targetFloorIndex: targetIdx };
       }
 
-      const newRoomId = nextId('room');
-      const copiedRoom: Room = {
-        ...JSON.parse(JSON.stringify(sourceRoom)),
-        id: newRoomId,
-        vertices: sourceRoom.vertices.map((v) => ({ ...v })),
-        locked: false,
-      };
-
-      nextFloors[targetIdx] = {
-        ...targetFloor,
-        walls: targetWalls,
-        rooms: [...targetFloor.rooms, copiedRoom],
-      };
-
-      result = { copiedRoomId: newRoomId, targetFloorIndex: targetIdx };
+      if (!result) return s;
 
       return {
         undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
@@ -892,6 +1086,7 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
         },
       };
     });
+
     return result;
   },
 

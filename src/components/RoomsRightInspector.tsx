@@ -23,6 +23,7 @@ import { distance2D, getBoundingBox, polygonAreaSqM } from '../utils/geometry';
 import { resizeRoomAndWalls } from '../utils/roomResize';
 import { formatArea, formatLength, LENGTH_UNIT_LABELS, parseLengthInput } from '../utils/units';
 import { LengthInput } from './LengthInput';
+import { CopyToFloorAboveControl } from './CopyToFloorAboveControl';
 
 interface RoomsRightInspectorProps {
   selectedWallId: string | null;
@@ -291,6 +292,12 @@ export function RoomsRightInspector({
               <Copy size={13} /> Duplicate
             </button>
           </div>
+          <CopyToFloorAboveControl
+            kind="wall"
+            objectId={selectedWall.id}
+            objectLabel={selectedWall.name || 'Wall Segment'}
+            summaryText={`Length: ${formatLength(distance2D(selectedWall.start, selectedWall.end), units.length)} • Thickness: ${formatLength(selectedWall.thicknessM, units.length)}`}
+          />
         </section>
       )}
 
@@ -468,6 +475,12 @@ export function RoomsRightInspector({
               <DoorOpen size={14} /> Add Balcony to Room
             </button>
           )}
+          <CopyToFloorAboveControl
+            kind="room"
+            objectId={selectedRoom.id}
+            objectLabel={selectedRoom.name}
+            summaryText={`Area: ${formatArea(polygonAreaSqM(selectedRoom.vertices), units.area)}`}
+          />
         </section>
       )}
 
@@ -588,6 +601,12 @@ export function RoomsRightInspector({
               <Copy size={13} /> Duplicate
             </button>
           </div>
+          <CopyToFloorAboveControl
+            kind="opening"
+            objectId={selectedOpening.id}
+            objectLabel={selectedOpening.name || selectedOpening.type.toUpperCase()}
+            summaryText={`${selectedOpening.type} • ${formatLength(selectedOpening.widthM, units.length)} × ${formatLength(selectedOpening.heightM, units.length)}`}
+          />
         </section>
       )}
 
@@ -734,6 +753,12 @@ export function RoomsRightInspector({
           <button type="button" className="btn-primary icon-text-btn" onClick={onOpenStairCatalogue}>
             <Sparkles size={14} /> Change Staircase Style
           </button>
+          <CopyToFloorAboveControl
+            kind="stair"
+            objectId={selectedStair.id}
+            objectLabel={selectedStair.name || 'Staircase'}
+            summaryText={`${selectedStair.type} • ${formatLength(selectedStair.widthM, units.length)} × ${formatLength(selectedStair.lengthM, units.length)}`}
+          />
         </section>
       )}
 
@@ -1251,6 +1276,12 @@ export function RoomsRightInspector({
               </button>
             </div>
           )}
+          <CopyToFloorAboveControl
+            kind="balcony"
+            objectId={selectedBalcony.id}
+            objectLabel={selectedBalcony.name}
+            summaryText={`${selectedBalcony.shape} • ${formatLength(selectedBalcony.widthM, units.length)} × ${formatLength(selectedBalcony.depthM, units.length)} • ${selectedBalcony.railing.style}`}
+          />
         </section>
       )}
     </div>
