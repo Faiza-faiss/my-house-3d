@@ -65,6 +65,7 @@ interface RoomsSidebarProps {
   selectedStairId: string | null;
   setSelectedStairId: (id: string | null) => void;
   onOpenStairCatalogue?: () => void;
+  onOpenDoorLibrary?: () => void;
   onSelectBalcony?: (id: string | null) => void;
   onRoomPreview?: (vertices: Point2D[] | null) => void;
 }
@@ -85,6 +86,7 @@ export function RoomsSidebar({
   selectedStairId,
   setSelectedStairId,
   onOpenStairCatalogue,
+  onOpenDoorLibrary,
   onSelectBalcony,
   onRoomPreview,
 }: RoomsSidebarProps) {
@@ -330,6 +332,14 @@ export function RoomsSidebar({
             <span>Stairs</span>
           </button>
         </div>
+
+        <button
+          type="button"
+          className="btn-secondary icon-text-btn"
+          onClick={() => onOpenDoorLibrary?.()}
+        >
+          <DoorOpen size={15} /> Browse Doors &amp; Outer Gates
+        </button>
 
         <button
           type="button"

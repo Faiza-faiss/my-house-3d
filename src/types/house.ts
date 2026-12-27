@@ -65,6 +65,41 @@ export interface Room {
   locked?: boolean;
 }
 
+export type DoorCategory = 'interior' | 'exterior' | 'outer_gate';
+export type DoorGateMaterial = 'wood' | 'steel' | 'iron' | 'aluminium' | 'glass' | 'composite';
+
+export interface DoorGateConfig {
+  category: DoorCategory;
+  designId: string;
+  style:
+    | 'standard'
+    | 'sliding'
+    | 'folding'
+    | 'panel'
+    | 'security'
+    | 'single_panel'
+    | 'double_panel'
+    | 'horizontal_slat'
+    | 'vertical_bar'
+    | 'decorative_iron'
+    | 'wooden'
+    | 'minimalist'
+    | 'luxury'
+    | 'custom';
+  material: DoorGateMaterial;
+  color: string;
+  finish: 'matte' | 'glossy' | 'textured' | 'metallic';
+  thicknessM: number;
+  panelCount: 1 | 2;
+  panelWidthM: number;
+  frameThicknessM: number;
+  groundClearanceM: number;
+  hasGlassPanel?: boolean;
+  barCount?: number;
+  handleStyle?: 'lever' | 'knob' | 'pull_bar' | 'smart_lock';
+  openPercent?: number;
+}
+
 export interface Opening {
   id: string;
   name?: string;
@@ -76,6 +111,7 @@ export interface Opening {
   sillHeightM: number;
   swing: 'left' | 'right' | 'none';
   styleVariant?: string;
+  doorConfig?: DoorGateConfig;
   hidden?: boolean;
   locked?: boolean;
 }

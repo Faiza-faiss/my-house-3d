@@ -6,6 +6,7 @@ import type {
   BalconyShape,
   CardinalSide,
   CompoundWallConfig,
+  DoorGateConfig,
   FloorPlan,
   FurnitureCatalogItem,
   FurnitureItem,
@@ -172,7 +173,17 @@ interface HouseStoreState {
   loadSampleHouse: () => void;
 
   // Stage (d): Doors, Windows, Openings & Stairs
-  addOpening: (wallId: string, type: Opening['type'], offsetM: number) => string | null;
+  addOpening: (
+    wallId: string,
+    type: Opening['type'],
+    offsetM: number,
+    extra?: {
+      name?: string;
+      widthM?: number;
+      heightM?: number;
+      doorConfig?: DoorGateConfig;
+    }
+  ) => string | null;
   updateOpening: (openingId: string, patch: Partial<Opening>, recordHistory?: boolean) => void;
   deleteOpening: (openingId: string) => void;
   addStair: (
@@ -1125,7 +1136,7 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
       };
     }),
 
-  addOpening: (wallId, type, offsetM) => {
+  addOpening: (wallId, type, offsetM, extra) => {
     let createdId: string | null = null;
     set((s) => {
       const floorIdx = s.project.activeFloorIndex;
@@ -1134,21 +1145,32 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
       if (!wall) return s;
 
       const wallLen = distance2D(wall.start, wall.end);
-      const defaultW = type === 'door' ? 0.95 : 1.2;
-      const widthM = Math.min(defaultW, Math.max(0.4, wallLen - 0.1));
+      const isGate = extra?.doorConfig?.category === 'outer_gate';
+      const defaultW = extra?.widthM ?? (type === 'door' ? 0.95 : 1.2);
+      const widthM = isGate
+        ? Math.min(defaultW, Math.max(0.5, wallLen - 0.04))
+        : Math.min(defaultW, Math.max(0.4, wallLen - 0.1));
       if (wallLen < 0.5) return s;
 
-      const clampedOffset = Math.max(0.05, Math.min(wallLen - widthM - 0.05, offsetM - widthM / 2));
+      const margin = isGate ? 0.02 : 0.05;
+      const clampedOffset = Math.max(
+        margin,
+        Math.min(wallLen - widthM - margin, offsetM - widthM / 2)
+      );
       createdId = nextId('op');
       const newOpening: Opening = {
         id: createdId,
+        name: extra?.name,
         wallId,
         type,
         offsetM: clampedOffset,
         widthM,
-        heightM: type === 'window' ? 1.2 : 2.1,
+        heightM: extra?.heightM ?? (type === 'window' ? 1.2 : 2.1),
         sillHeightM: type === 'window' ? 0.9 : 0,
         swing: type === 'door' ? 'left' : 'none',
+        doorConfig: extra?.doorConfig
+          ? { ...extra.doorConfig }
+          : undefined,
       };
 
       return {

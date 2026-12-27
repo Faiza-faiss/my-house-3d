@@ -29,6 +29,7 @@ import { distance2D, getBoundingBox, getPlotVertices, polygonAreaSqM } from '../
 import { formatArea } from '../utils/units';
 import { isInsideStair, resolveWalkCollision } from '../utils/walkCollision';
 import { BalconyModel3D } from './balcony/BalconyModel3D';
+import { DoorOrGate3D } from './doors/DoorOrGate3D';
 import { FurnitureModel3D } from './furniture/FurnitureModel3D';
 import { StaircaseModel3D } from './stairs/StaircaseModel3D';
 import type { ContextTarget } from './ContextMenu';
@@ -173,26 +174,12 @@ const WallWithOpenings3D = memo(function WallWithOpenings3D({
           const cx = op.offsetM + op.widthM / 2 - len / 2;
           if (op.type === 'door') {
             return (
-              <group key={op.id} position={[cx, op.heightM / 2, 0]}>
-                {/* Door frame */}
-                <mesh position={[-op.widthM / 2 + 0.03, 0, 0]}>
-                  <boxGeometry args={[0.06, op.heightM, wall.thicknessM + 0.02]} />
-                  <meshStandardMaterial color="#78350f" roughness={0.7} />
-                </mesh>
-                <mesh position={[op.widthM / 2 - 0.03, 0, 0]}>
-                  <boxGeometry args={[0.06, op.heightM, wall.thicknessM + 0.02]} />
-                  <meshStandardMaterial color="#78350f" roughness={0.7} />
-                </mesh>
-                <mesh position={[0, op.heightM / 2 - 0.03, 0]}>
-                  <boxGeometry args={[op.widthM, 0.06, wall.thicknessM + 0.02]} />
-                  <meshStandardMaterial color="#78350f" roughness={0.7} />
-                </mesh>
-                {/* Open door leaf */}
-                <mesh position={[-op.widthM / 2 + 0.04, 0, op.widthM * 0.42]} rotation={[0, Math.PI / 3, 0]} castShadow>
-                  <boxGeometry args={[op.widthM * 0.9, op.heightM - 0.06, 0.04]} />
-                  <meshStandardMaterial color="#92400e" roughness={0.65} />
-                </mesh>
-              </group>
+              <DoorOrGate3D
+                key={op.id}
+                op={op}
+                wallThicknessM={wall.thicknessM}
+                positionX={cx}
+              />
             );
           }
           if (op.type === 'window') {

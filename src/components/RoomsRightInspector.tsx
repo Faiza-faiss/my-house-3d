@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Copy, DoorOpen, Eraser, FlipHorizontal, Lock, RotateCw, Scissors, Sparkles, Trash2, Unlock } from 'lucide-react';
 import {
+  DOOR_GATE_CATALOGUE,
+  DOOR_GATE_MATERIALS,
+} from '../data/doorGateCatalogue';
+import {
   STAIR_COLORS,
   STAIR_MATERIALS,
   STAIR_RAILING_STYLES,
@@ -11,6 +15,8 @@ import type {
   BalconyFloorMaterial,
   BalconyRailingStyle,
   BalconyShape,
+  DoorGateConfig,
+  DoorGateMaterial,
   LengthUnit,
   Point2D,
   Stair,
@@ -37,6 +43,7 @@ interface RoomsRightInspectorProps {
   selectedBalconyId?: string | null;
   setSelectedBalconyId?: (id: string | null) => void;
   onOpenStairCatalogue: () => void;
+  onOpenDoorLibrary?: () => void;
   onRoomPreview?: (vertices: Point2D[] | null) => void;
 }
 
@@ -52,6 +59,7 @@ export function RoomsRightInspector({
   selectedBalconyId,
   setSelectedBalconyId,
   onOpenStairCatalogue,
+  onOpenDoorLibrary,
   onRoomPreview,
 }: RoomsRightInspectorProps) {
   const {
@@ -489,7 +497,11 @@ export function RoomsRightInspector({
           <div className="label-row">
             <h3 className="card-title">
               {selectedOpening.type === 'door'
-                ? 'Door Properties'
+                ? selectedOpening.doorConfig?.category === 'outer_gate'
+                  ? 'Outer Gate Properties'
+                  : selectedOpening.doorConfig?.category === 'exterior'
+                    ? 'Exterior Door Properties'
+                    : 'Door Properties'
                 : selectedOpening.type === 'window'
                   ? 'Window Properties'
                   : 'Opening Properties'}
@@ -512,14 +524,18 @@ export function RoomsRightInspector({
               label="Width"
               valueM={selectedOpening.widthM}
               unit={units.length}
-              minM={0.4}
-              maxM={Math.max(0.5, hostWallLen - 0.1)}
+              minM={selectedOpening.doorConfig?.category === 'outer_gate' ? 0.5 : 0.4}
+              maxM={
+                selectedOpening.doorConfig?.category === 'outer_gate'
+                  ? Math.max(10, hostWallLen - 0.04)
+                  : Math.max(0.5, hostWallLen - 0.06)
+              }
               onChangeM={(w) =>
                 updateOpening(
                   selectedOpening.id,
                   {
                     widthM: w,
-                    offsetM: Math.min(selectedOpening.offsetM, Math.max(0.05, hostWallLen - w - 0.05)),
+                    offsetM: Math.min(selectedOpening.offsetM, Math.max(0.02, hostWallLen - w - 0.02)),
                   },
                   true
                 )
@@ -531,7 +547,11 @@ export function RoomsRightInspector({
               valueM={selectedOpening.heightM}
               unit={units.length}
               minM={0.4}
-              maxM={floor.heightM - 0.1}
+              maxM={
+                selectedOpening.doorConfig?.category === 'outer_gate'
+                  ? 4.5
+                  : floor.heightM - 0.05
+              }
               onChangeM={(h) => updateOpening(selectedOpening.id, { heightM: h }, true)}
             />
           </div>
@@ -601,6 +621,253 @@ export function RoomsRightInspector({
               <Copy size={13} /> Duplicate
             </button>
           </div>
+
+          {selectedOpening.type === 'door' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+              <div className="field-group">
+                <span className="field-label">Name</span>
+                <input
+                  type="text"
+                  className="text-input"
+                  value={selectedOpening.name ?? 'Door'}
+                  onChange={(e) =>
+                    updateOpening(selectedOpening.id, { name: e.target.value }, false)
+                  }
+                />
+              </div>
+
+              {selectedOpening.doorConfig ? (
+                <>
+                  <div className="field-group">
+                    <span className="field-label">
+                      Open / Close Preview ({selectedOpening.doorConfig.openPercent ?? 55}%)
+                    </span>
+                    <input
+                      type="range"
+                      className="range-input"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={selectedOpening.doorConfig.openPercent ?? 55}
+                      onChange={(e) =>
+                        updateOpening(
+                          selectedOpening.id,
+                          {
+                            doorConfig: {
+                              ...selectedOpening.doorConfig!,
+                              openPercent: Number(e.target.value),
+                            },
+                          },
+                          false
+                        )
+                      }
+                    />
+                  </div>
+
+                  <div className="grid-2">
+                    <div className="field-group">
+                      <span className="field-label">Material</span>
+                      <select
+                        className="unit-select"
+                        value={selectedOpening.doorConfig.material}
+                        onChange={(e) =>
+                          updateOpening(
+                            selectedOpening.id,
+                            {
+                              doorConfig: {
+                                ...selectedOpening.doorConfig!,
+                                material: e.target.value as DoorGateMaterial,
+                              },
+                            },
+                            true
+                          )
+                        }
+                      >
+                        {DOOR_GATE_MATERIALS.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field-group">
+                      <span className="field-label">Panels</span>
+                      <select
+                        className="unit-select"
+                        value={selectedOpening.doorConfig.panelCount}
+                        onChange={(e) =>
+                          updateOpening(
+                            selectedOpening.id,
+                            {
+                              doorConfig: {
+                                ...selectedOpening.doorConfig!,
+                                panelCount: Number(e.target.value) as 1 | 2,
+                              },
+                            },
+                            true
+                          )
+                        }
+                      >
+                        <option value={1}>1 Panel (Single)</option>
+                        <option value={2}>2 Panels (Double)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid-2">
+                    <LengthInput
+                      id="insp-door-thick"
+                      label="Thickness"
+                      valueM={selectedOpening.doorConfig.thicknessM}
+                      unit={units.length}
+                      minM={0.02}
+                      maxM={0.2}
+                      onChangeM={(t) =>
+                        updateOpening(
+                          selectedOpening.id,
+                          {
+                            doorConfig: { ...selectedOpening.doorConfig!, thicknessM: t },
+                          },
+                          true
+                        )
+                      }
+                    />
+                    <LengthInput
+                      id="insp-door-frame"
+                      label="Frame Width"
+                      valueM={selectedOpening.doorConfig.frameThicknessM}
+                      unit={units.length}
+                      minM={0.02}
+                      maxM={0.25}
+                      onChangeM={(ft) =>
+                        updateOpening(
+                          selectedOpening.id,
+                          {
+                            doorConfig: { ...selectedOpening.doorConfig!, frameThicknessM: ft },
+                          },
+                          true
+                        )
+                      }
+                    />
+                    <LengthInput
+                      id="insp-door-panelw"
+                      label="Panel Width"
+                      valueM={selectedOpening.doorConfig.panelWidthM}
+                      unit={units.length}
+                      minM={0.3}
+                      maxM={6}
+                      onChangeM={(pw) =>
+                        updateOpening(
+                          selectedOpening.id,
+                          {
+                            doorConfig: { ...selectedOpening.doorConfig!, panelWidthM: pw },
+                          },
+                          true
+                        )
+                      }
+                    />
+                    <LengthInput
+                      id="insp-door-clear"
+                      label="Ground Clearance"
+                      valueM={selectedOpening.doorConfig.groundClearanceM}
+                      unit={units.length}
+                      minM={0}
+                      maxM={0.3}
+                      onChangeM={(gc) =>
+                        updateOpening(
+                          selectedOpening.id,
+                          {
+                            doorConfig: { ...selectedOpening.doorConfig!, groundClearanceM: gc },
+                          },
+                          true
+                        )
+                      }
+                    />
+                  </div>
+
+                  <div className="grid-2">
+                    <div className="field-group">
+                      <span className="field-label">Style</span>
+                      <select
+                        className="unit-select"
+                        value={selectedOpening.doorConfig.style}
+                        onChange={(e) =>
+                          updateOpening(
+                            selectedOpening.id,
+                            {
+                              doorConfig: {
+                                ...selectedOpening.doorConfig!,
+                                style: e.target.value as DoorGateConfig['style'],
+                              },
+                            },
+                            true
+                          )
+                        }
+                      >
+                        <option value="standard">Standard</option>
+                        <option value="sliding">Sliding</option>
+                        <option value="folding">Folding</option>
+                        <option value="panel">Panel</option>
+                        <option value="security">Security</option>
+                        <option value="single_panel">Single-Panel Gate</option>
+                        <option value="double_panel">Double-Panel Gate</option>
+                        <option value="horizontal_slat">Horizontal-Slat</option>
+                        <option value="vertical_bar">Vertical-Bar</option>
+                        <option value="decorative_iron">Decorative Iron</option>
+                        <option value="wooden">Wooden Gate</option>
+                        <option value="minimalist">Minimalist</option>
+                        <option value="luxury">Luxury</option>
+                        <option value="custom">Custom</option>
+                      </select>
+                    </div>
+                    <div className="field-group">
+                      <span className="field-label">Color</span>
+                      <input
+                        type="color"
+                        value={selectedOpening.doorConfig.color}
+                        onChange={(e) =>
+                          updateOpening(
+                            selectedOpening.id,
+                            {
+                              doorConfig: {
+                                ...selectedOpening.doorConfig!,
+                                color: e.target.value,
+                              },
+                            },
+                            true
+                          )
+                        }
+                      />
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-secondary icon-text-btn"
+                  onClick={() =>
+                    updateOpening(
+                      selectedOpening.id,
+                      { doorConfig: { ...DOOR_GATE_CATALOGUE[0].config } },
+                      true
+                    )
+                  }
+                >
+                  <Sparkles size={14} /> Enable Custom Door / Gate Options
+                </button>
+              )}
+
+              {onOpenDoorLibrary && (
+                <button
+                  type="button"
+                  className="btn-primary icon-text-btn"
+                  onClick={onOpenDoorLibrary}
+                >
+                  <DoorOpen size={14} /> Change Door / Gate Style
+                </button>
+              )}
+            </div>
+          )}
           <CopyToFloorAboveControl
             kind="opening"
             objectId={selectedOpening.id}

@@ -46,6 +46,11 @@ const StaircaseCatalogueModal = lazy(() =>
     default: m.StaircaseCatalogueModal,
   }))
 );
+const DoorGateLibraryModal = lazy(() =>
+  import('./components/doors/DoorGateLibraryModal').then((m) => ({
+    default: m.DoorGateLibraryModal,
+  }))
+);
 
 export function App() {
   const {
@@ -102,6 +107,7 @@ export function App() {
   const [selectedRoomVertexIdx, setSelectedRoomVertexIdx] = useState<number | null>(null);
   const [roomPreviewVertices, setRoomPreviewVertices] = useState<Point2D[] | null>(null);
   const [stairModalOpen, setStairModalOpen] = useState(false);
+  const [doorModalOpen, setDoorModalOpen] = useState(false);
 
   // 3D & Furnish state
   const [view3DOptions, setView3DOptions] = useState<View3DOptions>({
@@ -593,6 +599,7 @@ export function App() {
                 selectedStairId={selectedStairId}
                 setSelectedStairId={setSelectedStairId}
                 onOpenStairCatalogue={() => setStairModalOpen(true)}
+                onOpenDoorLibrary={() => setDoorModalOpen(true)}
                 onSelectBalcony={setSelectedBalconyId}
                 onRoomPreview={setRoomPreviewVertices}
               />
@@ -753,6 +760,7 @@ export function App() {
                 selectedBalconyId={selectedBalconyId}
                 setSelectedBalconyId={setSelectedBalconyId}
                 onOpenStairCatalogue={() => setStairModalOpen(true)}
+                onOpenDoorLibrary={() => setDoorModalOpen(true)}
                 onRoomPreview={setRoomPreviewVertices}
               />
             )}
@@ -779,6 +787,7 @@ export function App() {
                   selectedBalconyId={selectedBalconyId}
                   setSelectedBalconyId={setSelectedBalconyId}
                   onOpenStairCatalogue={() => setStairModalOpen(true)}
+                  onOpenDoorLibrary={() => setDoorModalOpen(true)}
                   onRoomPreview={setRoomPreviewVertices}
                 />
               ) : (
@@ -800,6 +809,22 @@ export function App() {
           <ProjectManagerModal
             open={projectsModalOpen}
             onClose={() => setProjectsModalOpen(false)}
+          />
+        )}
+        {doorModalOpen && (
+          <DoorGateLibraryModal
+            open={doorModalOpen}
+            onClose={() => setDoorModalOpen(false)}
+            selectedWallId={selectedWallId}
+            selectedOpeningId={selectedOpeningId}
+            onPlacedOpening={(id) => {
+              setSelectedWallId(null);
+              setSelectedRoomId(null);
+              setSelectedStairId(null);
+              setSelectedBalconyId(null);
+              setSelectedOpeningId(id);
+            }}
+            onToast={showToast}
           />
         )}
         {stairModalOpen && (

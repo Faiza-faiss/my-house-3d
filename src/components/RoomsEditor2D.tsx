@@ -955,11 +955,13 @@ export function RoomsEditor2D({
                         stroke={
                           isOpSel
                             ? '#2563eb'
-                            : op.type === 'door'
-                              ? '#b45309'
-                              : op.type === 'window'
-                                ? '#0284c7'
-                                : '#10b981'
+                            : op.doorConfig?.category === 'outer_gate'
+                              ? '#0f766e'
+                              : op.type === 'door'
+                                ? '#b45309'
+                                : op.type === 'window'
+                                  ? '#0284c7'
+                                  : '#10b981'
                         }
                         strokeWidth={Math.max(6, wall.thicknessM * ppm + 2)}
                         hitStrokeWidth={18}
