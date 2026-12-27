@@ -603,6 +603,8 @@ export function App() {
                 setOptions={setView3DOptions}
                 onResetCamera={() => setResetCamSignal((n) => n + 1)}
                 onExitToOutside={exitToOutside}
+                selectedRoomId={selectedRoomId}
+                setSelectedRoomId={setSelectedRoomId}
               />
             )}
             {activeStep === 'furnish' && <FurnitureCatalogue />}
@@ -695,6 +697,16 @@ export function App() {
                   onSelectBalcony={(id) => {
                     setSelectedBalconyId(id);
                     if (id) setRightOpen(true);
+                  }}
+                  onSelectRoomId={(roomId, floorIdx) => {
+                    setActiveFloor(floorIdx);
+                    setSelectedWallId(null);
+                    setSelectedOpeningId(null);
+                    setSelectedStairId(null);
+                    setSelectedBalconyId(null);
+                    setSelectedFurnitureId(null);
+                    setSelectedRoomId(roomId);
+                    setLeftOpen(true);
                   }}
                   onOpenContextMenu={setContextMenuTarget}
                 />

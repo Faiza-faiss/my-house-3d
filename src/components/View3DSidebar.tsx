@@ -13,6 +13,9 @@ import {
   Tag,
 } from 'lucide-react';
 import { useHouseStore } from '../store/useHouseStore';
+import { polygonAreaSqM } from '../utils/geometry';
+import { formatArea } from '../utils/units';
+import { CopyRoomToFloorAboveControl } from './CopyRoomToFloorAboveControl';
 import { LengthInput } from './LengthInput';
 
 export type FloorViewLevel = 'all' | 'terrace' | number;
@@ -37,6 +40,8 @@ interface View3DSidebarProps {
   setOptions: React.Dispatch<React.SetStateAction<View3DOptions>>;
   onResetCamera: () => void;
   onExitToOutside: () => void;
+  selectedRoomId?: string | null;
+  setSelectedRoomId?: (id: string | null) => void;
 }
 
 export function View3DSidebar({
@@ -44,9 +49,13 @@ export function View3DSidebar({
   setOptions,
   onResetCamera,
   onExitToOutside,
+  selectedRoomId,
+  setSelectedRoomId,
 }: View3DSidebarProps) {
   const { project, showTips, setActiveFloor, setCompoundWall, setFloorRoof } = useHouseStore();
-  const { plot, units, floors } = project;
+  const { plot, units, floors, activeFloorIndex } = project;
+  const activeFloor = floors[activeFloorIndex] ?? floors[0];
+  const selectedRoom = activeFloor.rooms.find((r) => r.id === selectedRoomId) ?? null;
   const topFloorIdx = floors.length - 1;
   const topFloor = floors[topFloorIdx] ?? floors[0];
 
@@ -75,6 +84,27 @@ export function View3DSidebar({
 
   return (
     <div className="panel-scroll">
+      {selectedRoom && (
+        <section className="card">
+          <div className="label-row">
+            <h3 className="card-title">Selected Room</h3>
+            <button
+              type="button"
+              className="chip-btn"
+              onClick={() => setSelectedRoomId?.(null)}
+            >
+              Clear
+            </button>
+          </div>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>{selectedRoom.name}</div>
+          <div className="muted-text">
+            Floor: <strong>{activeFloor.name}</strong> • Area:{' '}
+            <strong>{formatArea(polygonAreaSqM(selectedRoom.vertices), units.area)}</strong>
+          </div>
+          <CopyRoomToFloorAboveControl room={selectedRoom} />
+        </section>
+      )}
+
       {showTips && (
         <div className="tip-box">
           <HelpCircle size={16} />

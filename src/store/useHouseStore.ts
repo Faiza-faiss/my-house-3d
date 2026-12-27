@@ -152,6 +152,10 @@ interface HouseStoreState {
   setActiveFloorHeight: (heightM: number) => void;
   deleteRoom: (roomId: string) => void;
   copyFloorAbove: () => void;
+  copyRoomToFloorAbove: (
+    roomId: string,
+    createFloorIfMissing?: boolean
+  ) => { copiedRoomId: string; targetFloorIndex: number } | null;
 
   // Stage (c): 3D Structure
   setCompoundWall: (patch: Partial<CompoundWallConfig>) => void;
@@ -792,6 +796,104 @@ export const useHouseStore = create<HouseStoreState>((set) => ({
         },
       };
     }),
+
+  copyRoomToFloorAbove: (roomId, createFloorIfMissing = false) => {
+    let result: { copiedRoomId: string; targetFloorIndex: number } | null = null;
+    set((s) => {
+      const currIdx = s.project.activeFloorIndex;
+      const targetIdx = currIdx + 1;
+      if (targetIdx >= 5) return s;
+
+      const sourceFloor = s.project.floors[currIdx];
+      if (!sourceFloor) return s;
+      const sourceRoom = sourceFloor.rooms.find((r) => r.id === roomId);
+      if (!sourceRoom) return s;
+
+      const nextFloors = cloneFloors(s.project.floors);
+      if (targetIdx >= nextFloors.length) {
+        if (!createFloorIfMissing) return s;
+        nextFloors.push(createDefaultFloor(targetIdx, sourceFloor.heightM));
+      }
+
+      const targetFloor = nextFloors[targetIdx];
+      let targetWalls = [...targetFloor.walls];
+
+      // Match source wall styles along each room edge so wall thickness/paint are preserved
+      const findSourceWallStyle = (a: Point2D, b: Point2D) => {
+        const edgeLen = distance2D(a, b);
+        if (edgeLen < 1e-4) return null;
+        const edx = (b.x - a.x) / edgeLen;
+        const edy = (b.y - a.y) / edgeLen;
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+
+        for (const w of sourceFloor.walls) {
+          const wLen = distance2D(w.start, w.end);
+          if (wLen < 1e-4) continue;
+          const wdx = (w.end.x - w.start.x) / wLen;
+          const wdy = (w.end.y - w.start.y) / wLen;
+          const dot = Math.abs(edx * wdx + edy * wdy);
+          if (dot < 0.96) continue;
+          const perp = Math.abs((mx - w.start.x) * wdy - (my - w.start.y) * wdx);
+          if (perp > 0.2) continue;
+          const proj = (mx - w.start.x) * wdx + (my - w.start.y) * wdy;
+          if (proj >= -0.2 && proj <= wLen + 0.2) {
+            return w;
+          }
+        }
+        return null;
+      };
+
+      const verts = sourceRoom.vertices;
+      for (let i = 0; i < verts.length; i++) {
+        const a = verts[i];
+        const b = verts[(i + 1) % verts.length];
+        if (distance2D(a, b) < 0.05) continue;
+        const matched = findSourceWallStyle(a, b);
+        const wallToAdd: Wall = {
+          id: nextId('wall'),
+          start: { ...a },
+          end: { ...b },
+          thicknessM: matched?.thicknessM ?? s.project.plot.outerWallThicknessM,
+          isOuter: matched?.isOuter ?? true,
+          paintColor: matched?.paintColor ?? '#f8fafc',
+          materialId: matched?.materialId ?? 'painted_plaster',
+        };
+        targetWalls = mergeWallIntoList(targetWalls, wallToAdd, () => nextId('wall'));
+      }
+
+      const newRoomId = nextId('room');
+      const copiedRoom: Room = {
+        ...JSON.parse(JSON.stringify(sourceRoom)),
+        id: newRoomId,
+        vertices: sourceRoom.vertices.map((v) => ({ ...v })),
+        locked: false,
+      };
+
+      nextFloors[targetIdx] = {
+        ...targetFloor,
+        walls: targetWalls,
+        rooms: [...targetFloor.rooms, copiedRoom],
+      };
+
+      result = { copiedRoomId: newRoomId, targetFloorIndex: targetIdx };
+
+      return {
+        undoStack: [...s.undoStack.slice(-29), cloneFloors(s.project.floors)],
+        redoStack: [],
+        project: {
+          ...s.project,
+          plot: {
+            ...s.project.plot,
+            defaultFloorsCount: Math.max(s.project.plot.defaultFloorsCount, nextFloors.length),
+          },
+          floors: nextFloors,
+          updatedAt: Date.now(),
+        },
+      };
+    });
+    return result;
+  },
 
   setCompoundWall: (patch) =>
     set((s) => ({

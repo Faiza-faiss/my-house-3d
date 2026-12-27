@@ -44,6 +44,7 @@ interface View3DProps {
   onSelectFurniture?: (id: string | null) => void;
   selectedBalconyId?: string | null;
   onSelectBalcony?: (id: string | null) => void;
+  onSelectRoomId?: (roomId: string, floorIndex: number) => void;
   onOpenContextMenu?: (target: ContextTarget) => void;
 }
 
@@ -247,7 +248,7 @@ const Floor3D = memo(function Floor3D({
   showLabels: boolean;
   showFurniture?: boolean;
   areaUnit: ReturnType<typeof useHouseStore.getState>['project']['units']['area'];
-  onSelectRoom: (center: Point2D) => void;
+  onSelectRoom: (center: Point2D, roomId: string) => void;
   selectedFurnitureId?: string | null;
   onSelectFurniture?: (id: string | null) => void;
   selectedBalconyId?: string | null;
@@ -312,7 +313,7 @@ const Floor3D = memo(function Floor3D({
               receiveShadow
               onClick={(e) => {
                 e.stopPropagation();
-                onSelectRoom({ x: cx, y: cz });
+                onSelectRoom({ x: cx, y: cz }, s.id);
               }}
             >
               <meshStandardMaterial color={s.color} roughness={0.7} />
@@ -327,7 +328,7 @@ const Floor3D = memo(function Floor3D({
                 <mesh
                   onClick={(e) => {
                     e.stopPropagation();
-                    onSelectRoom({ x: cx, y: cz });
+                    onSelectRoom({ x: cx, y: cz }, s.id);
                   }}
                 >
                   <planeGeometry args={[1.9, 0.62]} />
@@ -728,6 +729,7 @@ export function View3D({
   onSelectFurniture,
   selectedBalconyId,
   onSelectBalcony,
+  onSelectRoomId,
   onOpenContextMenu,
 }: View3DProps) {
   const { project, setActiveFloor, updateFurniture, pushHistory } = useHouseStore();
@@ -824,7 +826,8 @@ export function View3D({
 
   const activeWalkEntry = floorEntries[activeFloorIndex] ?? floorEntries[0];
 
-  const handleSelectRoom = (center: Point2D, baseY: number) => {
+  const handleSelectRoom = (center: Point2D, baseY: number, roomId: string, floorIndex: number) => {
+    onSelectRoomId?.(roomId, floorIndex);
     setFocusTarget({
       pos: new THREE.Vector3(center.x + 3.8, baseY + 5.2, center.y + 4.4),
       look: new THREE.Vector3(center.x, baseY + 0.5, center.y),
@@ -1073,7 +1076,7 @@ export function View3D({
               showLabels={options.showRoomLabels && !options.walkMode && isTopRendered}
               showFurniture={options.showFurniture}
               areaUnit={units.area}
-              onSelectRoom={(center) => handleSelectRoom(center, baseY)}
+              onSelectRoom={(center, roomId) => handleSelectRoom(center, baseY, roomId, floor.index)}
               selectedFurnitureId={selectedFurnitureId}
               onSelectFurniture={onSelectFurniture}
               selectedBalconyId={selectedBalconyId}

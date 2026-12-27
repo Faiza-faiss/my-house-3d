@@ -37,6 +37,7 @@ import { distance2D, getBuildableRect, polygonAreaSqM } from '../utils/geometry'
 import { buildExactRoomVertices } from '../utils/roomResize';
 import { formatArea, LENGTH_UNIT_LABELS, parseLengthInput } from '../utils/units';
 import { LengthInput } from './LengthInput';
+import { CopyRoomToFloorAboveControl } from './CopyRoomToFloorAboveControl';
 
 export type DrawTool =
   | 'select'
@@ -858,6 +859,7 @@ export function RoomsSidebar({
           <div className="muted-text">
             Area: <strong>{formatArea(polygonAreaSqM(selectedRoom.vertices), units.area)}</strong>
           </div>
+          <CopyRoomToFloorAboveControl room={selectedRoom} />
         </section>
       )}
 
